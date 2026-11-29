@@ -30,6 +30,11 @@ h3{font-size:16px;margin:14px 0 8px;font-weight:600;color:var(--muted)}
 .dup-item{border-top:1px solid var(--line);padding-top:6px;margin-top:6px}
 .weak-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
 .weak-row:first-of-type{border-top:0;padding-top:2px}
+.weak-badge{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;margin-right:6px}
+.weak-badge.crit{background:var(--badbg);color:var(--bad);border:1px solid var(--bad)}
+.weak-badge.warn{background:var(--warnbg);color:var(--warn);border:1px solid var(--warn)}
+.home-sum{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:7px 10px;margin-top:8px;font-size:13px;line-height:1.55;color:var(--muted)}
+.home-sum b{color:var(--ink)}
 .opt-edit-row{display:flex;align-items:center;gap:6px;background:var(--bg);border:1.5px solid var(--line);border-radius:10px;padding:4px 8px;margin-bottom:6px;min-width:0}
 .opt-edit-row.active{border-color:var(--ok);background:var(--okbg)}
 .opt-edit-row input[type=radio]{width:20px;height:20px;accent-color:var(--ok);cursor:pointer;flex:none}
@@ -144,7 +149,7 @@ var NEG=0.25,SEC_PER_Q=30,REG_INIT=5,REG_MORE=10,MT_PAGE=5,TRASH_DAYS=7,TRASH_MS
 var ADMIN=false,ADMIN_EMAIL="thesohelranas@gmail.com";
 var ID_PFX=[["বাংলা","B"],["bangla","B"],["english","E"],["ইংরেজি","E"],["সাধারণ","G"],["gk","G"],["general","G"],["গণিত","M"],["math","M"]];
 var IMP_FIELDS=["s","t","q","o","a","i","y","bn","e","ex","rule","explText","diff","v"];
-var Q=[],RAW={},BY={},insts=[],MT_LIST=[],TOPIC_LIST=[],QERR="";
+var Q=[],RAW={},BY={},insts=[],MT_LIST=[],MT_TRASH=[],TOPIC_LIST=[],QERR="";
 var QMETA={qUpd:0,scoreVer:0,totalCount:null,fullSyncAt:0},CACHE_VER=2,fullSyncTriedKey="";
 var UID=null,DB=null,booted=false,draftsReady=false;
 var prefsTimer=null,favTimer=null,runSaveTimer=null,draftTimer=null,hbTimer=null,retryT=null,exTimer=null,exPingTick=0;
@@ -157,14 +162,15 @@ var app=document.getElementById("app");
 
 function freshAtt(){return {items:[],lastDoc:null,hasMore:false,loading:false,loaded:false,err:""};}
 function freshTrash(){return {items:[],loading:false,loaded:false,err:""};}
-function freshUserAtt(){return {uid:"",items:[],trashed:[],lastDoc:null,hasMore:false,loading:false,loaded:false,err:"",trashLoaded:false,trashLoading:false};}
+function freshUserAtt(){return {uid:"",items:[],mtItems:[],mtLoaded:false,mtLoading:false,trashed:[],lastDoc:null,hasMore:false,loading:false,loaded:false,err:"",trashLoaded:false,trashLoading:false};}
 function freshMtAtt(){return {items:[],loading:false,loaded:false,err:"",showN:MT_PAGE};}
 function freshHist(){return {items:[],trash:[],hasMore:false,loading:false,loaded:false,trashLoaded:false,trashLoading:false,err:"",batchCursor:null,legacyCursor:null,batchDone:false,legacyDone:false,mode:"active",folder:null,q:"",conflict:null,busy:false};}
 function freshV(){
   return {
     tab:"home",screen:null,cfg:Object.assign({},DEFAULT_CFG,{topics:{},subN:{},favSubN:{}}),
     ex:null,exPaused:false,list:null,title:"",filter:"all",favDiffFilter:"fav",lsel:{},draft:{},rev:{},
-    homeQ:"",homeShowAns:{},admAllQ:"",edit:null,adm:null,admReqs:false,reqRev:null,reqTab:"pending",reqF:"all",reqSel:{},reqShowAll:false,reqEditOpen:false,reqBusy:false,reqHistF:"all",reqHist:{items:[],lastDoc:null,hasMore:false,loading:false,loaded:false,err:""},
+    homeQ:"",homeShowAns:{},homeAdv:false,progTab:"overall",usrProgTab:"overall",mtTab:"active",mtBusy:false,
+    admAllQ:"",edit:null,adm:null,admReqs:false,reqRev:null,reqTab:"pending",reqF:"all",reqSel:{},reqShowAll:false,reqEditOpen:false,reqBusy:false,reqHistF:"all",reqHist:{items:[],lastDoc:null,hasMore:false,loading:false,loaded:false,err:""},
     admMT:false,admMTCreate:false,admMTView:null,admPickKey:null,admPickQ:"",admPickId:"",admPickDiff:"",
     admHist:false,admLog:false,admTopics:false,mtFolderOpen:false,trashOpen:false,usrTrashOpen:false,
     editReqs:[],pendingCnt:0,mtRestReqs:[],mtRestCnt:0,myMtRestReqs:{},myReqs:null,myReqsLoading:false,myReqsErr:"",
@@ -303,8 +309,8 @@ function loadStateCache(uid){
     applyFavQueueToState(S,uid);
     applyCfgFromState();applyTheme();
     if(Array.isArray(p.attCache)&&p.attCache.length&&!V.att.loaded){
-      V.att.items=p.attCache.filter(function(x){return x&&!x.mtId&&!x.deletedAt;});
-      V.mtAtt.items=p.attCache.filter(function(x){return x&&!!x.mtId&&!x.deletedAt;});
+      V.att.items=p.attCache.filter(function(x){return x&&!x.mtId&&!x.deletedAt&&!x.mtTrashedAt;});
+      V.mtAtt.items=p.attCache.filter(function(x){return x&&!!x.mtId&&!x.deletedAt&&!x.mtTrashedAt;});
       V.mtAtt.items.forEach(function(x){V.mtAttended[x.mtId]=x;});
     }
     return true;
@@ -682,7 +688,7 @@ function watchActiveAttempt(exId){
   var u=UID;
   activeAttUnsub=DB.collection("users").doc(u).collection("attempts").doc(exId).onSnapshot(function(sn){
     if(UID!==u||!sn.exists||!V.ex||V.ex.id!==exId||V.ex._finishing||V.ex.status==="done")return;
-    var existing=sn.data();if(!existing||existing.deletedAt)return;
+    var existing=sn.data();if(!existing||existing.deletedAt||existing.mtTrashedAt)return;
     stopExamTimer();stopActiveAttemptWatch();
     V.ex=existing;S.exams=runningExamsOnly(S.exams).filter(function(x){return x.id!==exId;});removeRunLocal(exId);
     if(existing.mtId){V.mtAttended[existing.mtId]=existing;if(V.mtAtt.loaded)V.mtAtt.items=[existing].concat(V.mtAtt.items.filter(function(x){return x.id!==existing.id;}));}
@@ -715,7 +721,7 @@ function applyFinish(st,ex){
   st.hist.unshift({d:ex.finishedAt||ex.at,t:ex.name,n:r.n,c:r.c,w:r.w,sc:r.sc});st.hist=st.hist.slice(0,30);
 }
 function computeProgressFromAttempts(attempts){
-  var active=(attempts||[]).filter(function(ex){return ex&&!ex.deletedAt;});
+  var active=(attempts||[]).filter(function(ex){return ex&&!ex.deletedAt&&!ex.mtTrashedAt;});
   active.sort(function(a,b){return ((a.finishedAt||a.at||0)-(b.finishedAt||b.at||0));});
   var seen={},wrong={},st={},hist=[],favRevSt={};
   active.forEach(function(ex){
@@ -746,8 +752,8 @@ function recomputeUserProgressByUid(uid,targetScoreVer){
     var snap=res[1],all=[],active=[],expired=[],now=Date.now();
     snap.forEach(function(doc){
       var d=doc.data();if(!d)return;
-      if(d.deletedAt&&d.expireAt&&d.expireAt<=now){expired.push(d);return;}
-      all.push(d);if(!d.deletedAt)active.push(d);
+      if(d.deletedAt&&!d.mtTrashedAt&&d.expireAt&&d.expireAt<=now){expired.push(d);return;}
+      all.push(d);if(!d.deletedAt&&!d.mtTrashedAt)active.push(d);
     });
     var jobs=[];
     expired.forEach(function(ex){
@@ -785,9 +791,10 @@ function recomputeMyProgressAndScores(targetScoreVer){
     var activeMap={};res.active.forEach(function(x){activeMap[x.id]=x;});
     if(V.att.loaded){V.att.items=res.active.filter(function(x){return !x.mtId;}).sort(function(a,b){return (b.finishedAt||b.at||0)-(a.finishedAt||a.at||0);});V.att.hasMore=false;}
     if(V.mtAtt.loaded){V.mtAtt.items=res.active.filter(function(x){return !!x.mtId;}).sort(function(a,b){return (b.finishedAt||b.at||0)-(a.finishedAt||a.at||0);});}
-    res.all.forEach(function(x){if(x.mtId){V.mtAttended[x.mtId]=x.deletedAt?{trashed:true,ex:x}:x;}});
+    V.mtAttended={};
+    res.all.forEach(function(x){if(x.mtId&&!x.mtTrashedAt){V.mtAttended[x.mtId]=x.deletedAt?{trashed:true,ex:x}:x;}});
     if(V.ex&&activeMap[V.ex.id])V.ex=activeMap[V.ex.id];
-    if(V.trash.loaded)V.trash.items=res.all.filter(function(x){return !!x.deletedAt;}).sort(function(a,b){return (b.deletedAt||0)-(a.deletedAt||0);});
+    if(V.trash.loaded)V.trash.items=res.all.filter(function(x){return !!x.deletedAt&&!x.mtTrashedAt;}).sort(function(a,b){return (b.deletedAt||0)-(a.deletedAt||0);});
     saveStateCache();safeRender();
   }).catch(function(err){recomputingMine=false;console.warn(err);});
 }
@@ -826,7 +833,7 @@ function commitFinish(exRaw){
       var runMap=Object.assign({},srv.runMap||{});delete runMap[exCopy.id];
       var remExams=runningExamsOnly(srv.exams).filter(function(x){return x.id!==exCopy.id;});
       if(attSn.exists||ap.indexOf(key)>=0){
-        if(scRef&&attSn.exists&&!attSn.data().deletedAt&&!(res[2]&&res[2].exists))tx.set(scRef,scoreDoc(attSn.data()));
+        if(scRef&&attSn.exists&&!attSn.data().deletedAt&&!attSn.data().mtTrashedAt&&!(res[2]&&res[2].exists))tx.set(scRef,scoreDoc(attSn.data()));
         tx.set(userRef,{state:{exams:remExams,runMap:runMap},updated:Date.now()},{mergeFields:["state.exams","state.runMap","updated"]});
         return {alreadyDone:true,srv:srv,existing:attSn.exists?attSn.data():null};
       }
@@ -849,7 +856,7 @@ function commitFinish(exRaw){
     removeRunLocal(exCopy.id);
     d.collection("users").doc(u).collection("drafts").doc(exCopy.id).delete().catch(function(){});
     if(res.alreadyDone){
-      if(res.existing&&!res.existing.deletedAt){
+      if(res.existing&&!res.existing.deletedAt&&!res.existing.mtTrashedAt){
         if(V.ex&&V.ex.id===exCopy.id)V.ex=res.existing;
         if(res.existing.mtId){
           V.mtAttended[res.existing.mtId]=res.existing;
@@ -940,7 +947,7 @@ function mergeLocalRunningExams(){
   runningExamsOnly(S.exams).forEach(function(x){byId[x.id]=x;});
   Object.keys(localMap).forEach(function(id){
     var loc=localMap[id];if(!loc)return;
-    if(del.indexOf(id)>=0){removeRunLocal(id);return;}
+    if(del.indexOf(id)>=0||APPLIED.indexOf("f:"+id)>=0){removeRunLocal(id);return;}
     if(loc.pendingFinish){
       delete byId[id];
       if(Q.length&&STATE_OK)commitFinish(loc);
@@ -950,6 +957,20 @@ function mergeLocalRunningExams(){
     if(loc.status==="done"){removeRunLocal(id);return;}
     var srv=byId[id];
     byId[id]=srv?mergeExamObjects(loc,srv):loc;
+    if(!srv&&STATE_OK&&DB){
+      DB.collection("users").doc(UID).collection("attempts").doc(id).get().then(function(attSn){
+        if(attSn.exists){
+          removeRunLocal(id);
+          S.exams=S.exams.filter(function(x){return x.id!==id;});
+          if(V.ex&&V.ex.id===id&&V.ex.status!=="done"){
+            var ex0=attSn.data();
+            if(ex0&&!ex0.deletedAt&&!ex0.mtTrashedAt){V.ex=ex0;if(V.screen==="exam")navReplace(function(){V.screen="result";});}
+            else{V.ex=null;if(V.screen==="exam")V.screen=null;}
+          }
+          safeRender();
+        }
+      }).catch(function(){});
+    }
   });
   S.exams=Object.keys(byId).map(function(k){return byId[k];});
 }
@@ -966,8 +987,7 @@ function loadMoreAttempts(reset){
       var docs=snap.docs,more=docs.length===12,broke=false;
       for(var i=0;i<docs.length;i++){
         var d=docs[i].data();
-        if(!d){cursor=docs[i];continue;}
-        if(d.deletedAt){cursor=docs[i];continue;}
+        if(!d||d.deletedAt||d.mtTrashedAt){cursor=docs[i];continue;}
         if(d.mtId){V.mtAttended[d.mtId]=d;cursor=docs[i];continue;}
         if(added>=target){more=true;broke=true;break;}
         cursor=docs[i];
@@ -975,7 +995,7 @@ function loadMoreAttempts(reset){
       }
       if(!broke&&more&&added<target)return step();
       if(reset&&V.justDone){
-        Object.keys(V.justDone).forEach(function(jid){if(!seen[jid]&&!V.justDone[jid].deletedAt){seen[jid]=1;items.unshift(V.justDone[jid]);}});
+        Object.keys(V.justDone).forEach(function(jid){if(!seen[jid]&&!V.justDone[jid].deletedAt&&!V.justDone[jid].mtTrashedAt){seen[jid]=1;items.unshift(V.justDone[jid]);}});
         items.sort(function(a,b){return (b.finishedAt||b.at||0)-(a.finishedAt||a.at||0);});
       }
       V.att={items:items,lastDoc:cursor,hasMore:more,loading:false,loaded:true,err:""};
@@ -991,11 +1011,11 @@ function loadMTFolderAttempts(){
   DB.collection("users").doc(UID).collection("attempts").where("mtId",">","").get().then(function(snap){
     var items=[],seen={};
     snap.forEach(function(doc){
-      var d=doc.data();if(!d)return;
+      var d=doc.data();if(!d||d.mtTrashedAt)return;
       if(d.deletedAt){V.mtAttended[d.mtId]={trashed:true,ex:d};return;}
       if(!seen[d.id]){seen[d.id]=1;items.push(d);V.mtAttended[d.mtId]=d;}
     });
-    Object.keys(V.mtAttended).forEach(function(mtId){var x=V.mtAttended[mtId];if(x&&x.ids&&!x.deletedAt&&!seen[x.id]){seen[x.id]=1;items.push(x);}});
+    Object.keys(V.mtAttended).forEach(function(mtId){var x=V.mtAttended[mtId];if(x&&x.ids&&!x.deletedAt&&!x.mtTrashedAt&&!seen[x.id]){seen[x.id]=1;items.push(x);}});
     items.sort(function(a,b){return (b.finishedAt||b.at||0)-(a.finishedAt||a.at||0);});
     V.mtAtt={items:items,loading:false,loaded:true,err:"",showN:V.mtAtt.showN||MT_PAGE};
     saveStateCache();render();
@@ -1011,7 +1031,7 @@ function loadTrashAttempts(){
   ]).then(function(res){
     var items=[],expired=[],now=Date.now();
     res[0].forEach(function(doc){
-      var d=doc.data();if(!d||!d.deletedAt)return;
+      var d=doc.data();if(!d||!d.deletedAt||d.mtTrashedAt)return;
       if(d.expireAt&&d.expireAt<=now)expired.push(d);
       else items.push(d);
     });
@@ -1040,7 +1060,7 @@ function loadUserAttempts(uid,reset){
       var docs=snap.docs,more=docs.length===12,broke=false;
       for(var i=0;i<docs.length;i++){
         var d=docs[i].data();
-        if(!d||d.deletedAt){cursor=docs[i];continue;}
+        if(!d||d.deletedAt||d.mtTrashedAt||d.mtId){cursor=docs[i];continue;}
         if(added>=10){more=true;broke=true;break;}
         cursor=docs[i];
         if(!seen[d.id]){seen[d.id]=1;items.push(d);added++;}
@@ -1053,6 +1073,24 @@ function loadUserAttempts(uid,reset){
   step().catch(function(err){V.uatt.loading=false;V.uatt.loaded=true;V.uatt.err=err.message;render();});
 }
 
+function loadUserMTAttempts(uid){
+  if(!uid||!DB)return;
+  if(V.uatt.uid!==uid){V.uatt=freshUserAtt();V.uatt.uid=uid;}
+  if(V.uatt.mtLoading)return;
+  V.uatt.mtLoading=true;
+  DB.collection("users").doc(uid).collection("attempts").where("mtId",">","").get().then(function(snap){
+    if(V.uatt.uid!==uid)return;
+    var items=[];
+    snap.forEach(function(doc){
+      var d=doc.data();
+      if(d&&!d.deletedAt&&!d.mtTrashedAt)items.push(d);
+    });
+    items.sort(function(a,b){return (b.finishedAt||b.at||0)-(a.finishedAt||a.at||0);});
+    V.uatt.mtItems=items;V.uatt.mtLoaded=true;V.uatt.mtLoading=false;
+    render();
+  }).catch(function(err){V.uatt.mtLoading=false;V.uatt.mtLoaded=true;V.uatt.err=err.message;render();});
+}
+
 function loadUserTrash(uid){
   if(!uid||!DB||V.uatt.trashLoading)return;
   V.uatt.trashLoading=true;
@@ -1060,7 +1098,7 @@ function loadUserTrash(uid){
     if(V.uatt.uid!==uid)return;
     var tr=[],exp=[],now=Date.now();
     snap.forEach(function(doc){
-      var d=doc.data();if(!d||!d.deletedAt)return;
+      var d=doc.data();if(!d||!d.deletedAt||d.mtTrashedAt)return;
       if(d.expireAt&&d.expireAt<=now)exp.push(d);else tr.push(d);
     });
     tr.sort(function(a,b){return (b.deletedAt||0)-(a.deletedAt||0);});
@@ -1074,7 +1112,7 @@ function syncUserProgAfterAttChange(uid){
   var uRef=DB.collection("users").doc(uid);
   return uRef.collection("attempts").get().then(function(snap){
     var active=[],all=[];
-    snap.forEach(function(d){var dat=d.data();if(dat){all.push(dat);if(!dat.deletedAt)active.push(dat);}});
+    snap.forEach(function(d){var dat=d.data();if(dat){all.push(dat);if(!dat.deletedAt&&!dat.mtTrashedAt)active.push(dat);}});
     var prog=computeProgressFromAttempts(active);
     return DB.runTransaction(function(tx){
       return tx.get(uRef).then(function(sn){
@@ -1150,12 +1188,17 @@ function approveMTRestore(rid){
   var req=V.mtRestReqs.filter(function(x){return x.rid===rid;})[0];if(!req)return;
   DB.collection("users").doc(req.uid).collection("attempts").doc(req.exId).get().then(function(sn){
     if(!sn.exists)throw new Error("ট্র্যাশে এই মডেল টেস্টটি আর পাওয়া যায়নি (হয়তো ৭ দিন পার হয়েছে)।");
+    if(sn.data().mtTrashedAt)throw new Error("মূল মডেল টেস্টটি বর্তমানে অ্যাডমিন ট্র্যাশে আছে। আগে সেটি রিস্টোর করুন।");
     return restoreAttemptFromTrash(req.uid,sn.data());
   }).then(function(res){
     return DB.collection("mtRestoreRequests").doc(rid).update({status:"approved",reviewedAt:Date.now()}).then(function(){return res;});
   }).then(function(res){
     V.mtRestReqs=V.mtRestReqs.filter(function(x){return x.rid!==rid;});V.mtRestCnt=V.mtRestReqs.length;
-    if(V.usrSel===req.uid&&res){V.uatt.items=res.active.sort(function(a,b){return (b.finishedAt||b.at||0)-(a.finishedAt||a.at||0);});V.uatt.trashLoaded=false;}
+    if(V.usrSel===req.uid&&res){
+      V.uatt.items=res.active.filter(function(x){return !x.mtId;}).sort(function(a,b){return (b.finishedAt||b.at||0)-(a.finishedAt||a.at||0);});
+      V.uatt.mtItems=res.active.filter(function(x){return !!x.mtId;}).sort(function(a,b){return (b.finishedAt||b.at||0)-(a.finishedAt||a.at||0);});
+      V.uatt.trashLoaded=false;
+    }
     alert("মডেল টেস্টটি সফলভাবে ফিরিয়ে আনা হয়েছে এবং মেরিট লিস্ট আপডেট হয়েছে।");render();
   }).catch(function(err){alert("সমস্যা: "+err.message);});
 }
@@ -1233,6 +1276,7 @@ function clearSessionState(){
   clearTimeout(draftTimer);draftTimer=null;clearTimeout(retryT);retryT=null;
   pendingTx=[];APPLIED=[];saveFailing=false;finishingCount=0;prefsDirty=false;runDirty=false;STATE_OK=false;recomputingMine=false;loadingQNow=false;draftsReady=false;QMETA={qUpd:0,scoreVer:0,totalCount:null,fullSyncAt:0};fullSyncTriedKey="";saveBar("");
   stopExamTimer();stopPresence();stopUsersWatch();stopReqsWatch();stopMTWatch();stopLiveSync();
+  MT_LIST=[];MT_TRASH=[];
   S=normalize(null);V=freshV();applyCfgFromState();applyTheme();
 }
 function loadUserDoc(){
@@ -1394,7 +1438,7 @@ function planSubPick(p,subNMap,reqN){
     else{autoSubs.push(s);autoPool=autoPool.concat(bySub[s]);}
   });
   var reqTot=Math.max(1,Math.floor(+reqN||1)),autoTake=autoSubs.length?Math.min(Math.max(0,reqTot-custTot),autoPool.length):0;
-  return {custSubs:custSubs,autoPool:autoPool,autoTake:autoTake,total:custTot+autoTake};
+  return {custSubs:custSubs,autoPool:autoPool,autoTake:autoTake,total:custTot+autoTake,bySub:bySub,autoSubs:autoSubs};
 }
 function pickFromPool(qs,take,rand,useRev,revId){
   if(take<=0||!qs.length)return [];
@@ -1420,6 +1464,32 @@ function homeStartText(p){
   if(!p.length)return Object.keys(c.topics).some(function(k){return c.topics[k];})?'এই ফিল্টারে কোনো প্রশ্ন নেই':'টপিক বেছে নিন';
   var estN=planSubPick(p,c.subN,c.n).total;
   return 'পরীক্ষা শুরু করুন ('+bn(estN)+'টি'+(c.timer?' · '+fmtSec(estN*SEC_PER_Q):'')+')';
+}
+function homeLiveSummaryHtml(p){
+  var c=V.cfg;
+  if(!p.length)return '<div>টপিক বাছাই করলে বিষয় বণ্টন, নতুন প্রশ্ন ও কঠিনতার অনুপাত দেখাবে।</div>';
+  var pl=planSubPick(p,c.subN,c.n),subCounts={},subsOrder=[];
+  pl.custSubs.forEach(function(cs){subCounts[cs.s]=cs.take;});
+  if(pl.autoTake>0&&pl.autoPool.length){
+    var rem=pl.autoTake,autoLen=pl.autoPool.length;
+    pl.autoSubs.forEach(function(s,idx){
+      var avail=pl.bySub[s].length;
+      var est=(idx===pl.autoSubs.length-1)?Math.min(rem,avail):Math.min(avail,rem,Math.round(pl.autoTake*avail/autoLen));
+      if(est>0){subCounts[s]=est;rem-=est;}
+    });
+    if(rem>0){
+      pl.autoSubs.forEach(function(s){
+        var avail=pl.bySub[s].length,cur=subCounts[s]||0;
+        if(rem>0&&cur<avail){var add=Math.min(rem,avail-cur);subCounts[s]=cur+add;rem-=add;}
+      });
+    }
+  }
+  Object.keys(subCounts).sort(function(a,b){return subjRank(a)-subjRank(b);}).forEach(function(s){if(subCounts[s]>0)subsOrder.push(esc(s)+' <b>'+bn(subCounts[s])+'</b>');});
+  var nw=0,ez=0,md=0,hd=0;
+  p.forEach(function(x){if(!S.seen[x.id])nw++;var d=x.diff||"easy";if(d==="hard")hd++;else if(d==="medium")md++;else ez++;});
+  var tot=p.length,ezP=Math.round(ez/tot*100),mdP=Math.round(md/tot*100),hdP=Math.max(0,100-ezP-mdP);
+  return '<div>📚 বণ্টন ('+bn(pl.total)+'টি): '+(subsOrder.length?subsOrder.join(' · '):'–')+'</div>'+
+    '<div>✨ নতুন: <b>'+bn(nw)+'</b>/'+bn(tot)+' · কঠিনতা: 🟢 '+bn(ezP)+'% · 🟡 '+bn(mdP)+'% · 🔴 '+bn(hdP)+'%</div>';
 }
 function pickHomeIds(p){
   var c=V.cfg,pl=planSubPick(p,c.subN,c.n),picked=[],rand=c.order==="rand",mode=c.mode||"subject";
@@ -1452,7 +1522,6 @@ function pickFavIds(pFav){
   if(rand&&mode!=="subject")picked=shuffle(picked);
   return orderIds(picked.map(function(x){return x.id;}),mode);
 }
-/* ===== ডিভাইস পরিবর্তন জনিত পুরোনো চলমান পরীক্ষার বাগ ফিক্স ===== */
 mergeLocalRunningExams=function(){
   if(!UID)return;
   var localMap=readRunLocal(UID).exams,del=(S._adminDeleted||[]).concat(S._userDeleted||[]),byId={};
@@ -1476,7 +1545,7 @@ mergeLocalRunningExams=function(){
           S.exams=S.exams.filter(function(x){return x.id!==id;});
           if(V.ex&&V.ex.id===id&&V.ex.status!=="done"){
             var ex0=attSn.data();
-            if(ex0&&!ex0.deletedAt){V.ex=ex0;if(V.screen==="exam")navReplace(function(){V.screen="result";});}
+            if(ex0&&!ex0.deletedAt&&!ex0.mtTrashedAt){V.ex=ex0;if(V.screen==="exam")navReplace(function(){V.screen="result";});}
             else{V.ex=null;if(V.screen==="exam")V.screen=null;}
           }
           safeRender();
@@ -1495,6 +1564,7 @@ function checkMTAttendance(mt){
   DB.collection("users").doc(UID).collection("attempts").where("mtId","==",mt.id).limit(1).get().then(function(snap){
     if(!snap.empty){
       var d=snap.docs[0].data();
+      if(d&&d.mtTrashedAt){V.mtAttended[mt.id]=false;render();return;}
       V.mtAttended[mt.id]=(d&&d.deletedAt)?{trashed:true,ex:d}:d;
       render();return;
     }
@@ -1506,13 +1576,27 @@ function checkMTAttendance(mt){
 function watchModelTests(){
   if(mtUnsub||!DB)return;
   mtUnsub=DB.collection("modelTests").orderBy("createdAt","desc").onSnapshot(function(snap){
-    MT_LIST=[];snap.forEach(function(d){MT_LIST.push(Object.assign({id:d.id},d.data()));});
+    MT_LIST=[];MT_TRASH=[];
+    var exp=[],now=Date.now();
+    snap.forEach(function(d){
+      var obj=Object.assign({id:d.id},d.data());
+      if(obj.deletedAt){
+        if(obj.expireAt&&obj.expireAt<=now)exp.push(obj.id);
+        else MT_TRASH.push(obj);
+      }else MT_LIST.push(obj);
+    });
+    if(ADMIN&&exp.length){Promise.all(exp.map(function(id){return purgeModelTest(id,true);})).catch(function(){});}
+    if(V.ex&&V.ex.mtId&&V.ex.status!=="done"&&!MT_LIST.some(function(m){return m.id===V.ex.mtId;})){
+      stopExamTimer();stopActiveAttemptWatch();
+      var rmId=V.ex.id;S.exams=runningExamsOnly(S.exams).filter(function(x){return x.id!==rmId;});removeRunLocal(rmId);
+      V.ex=null;if(V.screen==="exam")V.screen=null;
+    }
     var act=activeModelTest();if(act)checkMTAttendance(act);
     checkExpiredModelTests();
     if(!V.screen)safeRender();
   },function(err){console.warn(err);});
 }
-function activeModelTest(){var now=Date.now();for(var i=0;i<MT_LIST.length;i++){var mt=MT_LIST[i];if(mt.status!=="cancelled"&&mt.status!=="paused"&&mt.startAt<=now&&mt.endAt>=now)return mt;}return null;}
+function activeModelTest(){var now=Date.now();for(var i=0;i<MT_LIST.length;i++){var mt=MT_LIST[i];if(!mt.deletedAt&&mt.status!=="cancelled"&&mt.status!=="paused"&&mt.status!=="trashed"&&mt.startAt<=now&&mt.endAt>=now)return mt;}return null;}
 function hasAttendedMT(mtId){var v=V.mtAttended[mtId];return !!v&&v!=="checking";}
 
 function stopExamTimer(){if(exTimer){clearInterval(exTimer);exTimer=null;}}
@@ -1540,7 +1624,6 @@ function syncExamTimer(){
       var mt1=MT_LIST.filter(function(x){return x.id===V.ex.mtId;})[0];
       if(mt1&&mt1.endAt<=Date.now()){V.ex.left=0;stopExamTimer();finish(true);return;}
     }
-    /* ট্যাব সরালে বা বিরতি দিলে টাইমার পজ থাকবে (মডেল টেস্ট endAt-এ শেষ হবে) */
     if(V.exPaused||document.visibilityState==="hidden")return;
     V.ex.left=Math.max(0,(V.ex.left!=null?V.ex.left:V.ex.dur)-1);V.ex.updatedAt=Date.now();
     var el=document.getElementById("ex-timer");
@@ -1665,6 +1748,7 @@ function printExamPdf(ex,withAns){
 function snap(){
   return {
     tab:V.tab,screen:V.screen||null,exid:V.ex?V.ex.id:null,list:V.list||null,title:V.title||"",filter:V.filter||"all",favDiffFilter:V.favDiffFilter||"fav",
+    progTab:V.progTab||"overall",usrProgTab:V.usrProgTab||"overall",mtTab:V.mtTab||"active",homeAdv:!!V.homeAdv,
     edit:V.edit||null,admReqs:!!V.admReqs,reqRev:V.reqRev||null,reqTab:V.reqTab||"pending",reqF:V.reqF||"all",admMT:!!V.admMT,admMTCreate:!!V.admMTCreate,admMTView:V.admMTView||null,
     admPickKey:V.admPickKey||null,admHist:!!V.admHist,histMode:V.histState.mode||"active",histFolder:V.histState.folder||null,admLog:!!V.admLog,admTopics:!!V.admTopics,
     mtFolderOpen:!!V.mtFolderOpen,trashOpen:!!V.trashOpen,usrTrashOpen:!!V.usrTrashOpen,adm:V.adm?{key:V.adm.key,sort:V.adm.sort,text:V.adm.text}:null,admAllQ:V.admAllQ||"",
@@ -1675,6 +1759,7 @@ function snap(){
 function applyState(st){
   st=st||{tab:"home",screen:null};
   V.tab=st.tab||"home";V.screen=st.screen||null;V.list=st.list||null;V.title=st.title||"";V.filter=st.filter||"all";V.favDiffFilter=st.favDiffFilter||"fav";
+  V.progTab=st.progTab||"overall";V.usrProgTab=st.usrProgTab||"overall";V.mtTab=st.mtTab||"active";V.homeAdv=!!st.homeAdv;
   V.edit=st.edit||null;V.admReqs=!!st.admReqs;V.reqRev=st.reqRev||null;V.reqTab=st.reqTab||"pending";V.reqF=st.reqF||"all";V.admMT=!!st.admMT;V.admMTCreate=!!st.admMTCreate;V.admMTView=st.admMTView||null;
   V.admPickKey=st.admPickKey||null;V.admHist=!!st.admHist;V.histState.mode=st.histMode||"active";V.histState.folder=st.histFolder||null;V.admLog=!!st.admLog;V.admTopics=!!st.admTopics;
   V.mtFolderOpen=!!st.mtFolderOpen;V.trashOpen=!!st.trashOpen;V.usrTrashOpen=!!st.usrTrashOpen;V.adm=st.adm?Object.assign({},st.adm):null;V.admAllQ=st.admAllQ||"";
@@ -1706,8 +1791,7 @@ function nav(){
   if(ADMIN)T.push(["admin","ড্যাশবোর্ড"],["users","ব্যবহারকারী"]);
   document.getElementById("nav").innerHTML=T.map(function(x){return '<button data-tab="'+x[0]+'"'+(V.tab===x[0]?' aria-current="page"':'')+'>'+x[1]+'</button>';}).join("");
 }
-
-/* ===== ১০. ইউজার স্ক্রিন (হোম, পছন্দ + Revision 1/2 Accuracy, পরীক্ষা, ট্র্যাশ, ফলাফল, অগ্রগতি) ===== */
+/* ===== ১০. ইউজার স্ক্রিন (হোম, পছন্দ + Revision, পরীক্ষা, ট্র্যাশ, ফলাফল, অগ্রগতি) ===== */
 function homeMatches(){
   var txt=(V.homeQ||"").trim().toLowerCase();if(!txt)return [];
   return Q.filter(function(x){return (x.q+" "+x.o.join(" ")+" "+x.t+" "+x.s+" "+(x.i||"")+" "+(x.y||"")+" "+(x.bn||"")+" "+(x.e||"")).toLowerCase().indexOf(txt)>=0;});
@@ -1765,15 +1849,20 @@ function home(){
   h+='<div class="panel"><div class="row" style="margin-bottom:4px"><label><b>সব প্রশ্ন থেকে খুঁজুন</b></label></div><input type="text" id="home-q" placeholder="প্রশ্ন, অপশন, প্রতিষ্ঠান বা টপিক লিখে খুঁজুন…" value="'+esc(V.homeQ||"")+'"></div><div id="home-search-res"></div>';
   h+='<div class="panel"><div class="row"><label>পরীক্ষার নাম</label><input type="text" id="exname" placeholder="যেমন: Verb Test 1" value="'+esc(V.draft.exname||"")+'"></div>';
   h+='<div class="row"><label>কোন প্রশ্ন আসবে</label><select data-cfg="pool"><option value="new"'+(c.pool==="new"?" selected":"")+'>শুধু নতুন (এখনো দেওয়া হয়নি)</option><option value="all"'+(c.pool==="all"?" selected":"")+'>সব প্রশ্ন</option><option value="wrong"'+(c.pool==="wrong"?" selected":"")+'>আগে ভুল করা</option></select></div>';
+  h+='<div class="row"><label>প্রশ্ন সংখ্যা (সর্বোচ্চ '+bn(p.length)+')</label><input type="number" min="1" data-cfg="n" value="'+c.n+'"></div>';
+  h+='<button type="button" class="btn alt sm" data-act="toggle-home-adv" aria-expanded="'+(V.homeAdv?'true':'false')+'" style="width:100%;margin:4px 0 6px;display:flex;justify-content:space-between;align-items:center"><span>⚙️ আরও সেটিংস (Advanced Settings)</span><span>'+(V.homeAdv?'▲':'▼')+'</span></button>';
+  h+='<div id="home-adv-wrap" style="display:'+(V.homeAdv?'block':'none')+';padding-top:4px;border-top:1px solid var(--line)">';
   h+='<div class="row"><label>প্রতিষ্ঠান / সোর্স</label><select data-cfg="inst"><option value="">সব</option>'+insts.map(function(x){return '<option'+(c.inst===x?" selected":"")+'>'+esc(x)+'</option>';}).join("")+'</select></div>';
   h+='<div class="row"><label>MCQ id/range</label><input type="text" data-cfg="mcq" placeholder="যেমন: q12, q20-q40 (ফাঁকা = সব)" value="'+esc(c.mcq||"")+'"></div>';
-  h+='<div class="row"><label>প্রশ্ন সংখ্যা (সর্বোচ্চ '+bn(p.length)+')</label><input type="number" min="1" data-cfg="n" value="'+c.n+'"></div>';
-  h+='<div class="row"><label>প্রশ্নের ক্রম</label><select data-cfg="mode"><option value="subject"'+((c.mode||"subject")==="subject"?" selected":"")+'>বিষয় অনুযায়ী (বাংলা → English → GK → Math)</option><option value="mixed"'+(c.mode==="mixed"?" selected":"")+'>মিশ্র</option></select></div><div class="row"><label>ক্রম</label><select data-cfg="order"><option value="rand"'+(c.order==="rand"?" selected":"")+'>র‍্যান্ডম</option><option value="serial"'+(c.order==="serial"?" selected":"")+'>সিরিয়াল</option></select></div>';
+  h+='<div class="row"><label>প্রশ্নের ক্রম</label><select data-cfg="mode"><option value="subject"'+((c.mode||"subject")==="subject"?" selected":"")+'>বিষয় অনুযায়ী (বাংলা → English → GK → Math)</option><option value="mixed"'+(c.mode==="mixed"?" selected":"")+'>মিশ্র</option></select></div>';
+  h+='<div class="row"><label>ক্রম</label><select data-cfg="order"><option value="rand"'+(c.order==="rand"?" selected":"")+'>র‍্যান্ডম</option><option value="serial"'+(c.order==="serial"?" selected":"")+'>সিরিয়াল</option></select></div>';
   h+='<div class="row"><label>উত্তর কখন দেখাবে</label><select data-cfg="reveal"><option value="instant"'+(c.reveal==="instant"?" selected":"")+'>প্রতিটা প্রশ্নের পরপরই</option><option value="end"'+(c.reveal==="end"?" selected":"")+'>পরীক্ষা শেষ করার পর</option></select></div>';
   h+='<div class="row"><label>টাইমার (প্রতি প্রশ্নে ৩০ সেকেন্ড)</label><input type="checkbox" data-cfg="timer"'+(c.timer?' checked':'')+'></div>';
   h+='<div class="row"><label>পরীক্ষায় প্রশ্নের সাথে টপিক দেখাবে</label><input type="checkbox" data-cfg="showTopic"'+(c.showTopic?' checked':'')+'></div>';
-  h+='<button class="btn" id="start"'+(p.length?'':' disabled')+'>'+homeStartText(p)+'</button></div>';
-  h+='<div class="meta">টপিক বেছে নিন। ফিল্টার দিলে প্রতিটা টপিকের পাশে দেখাবে কয়টা প্রশ্ন মিলেছে। প্রতিটি বিষয়ের পাশে চাইলে আলাদা প্রশ্ন সংখ্যা (অটো/কাস্টম) লিখতে পারেন। প্রতি ভুল উত্তরে '+bn(NEG)+' নম্বর কাটা যায়।</div>';
+  h+='</div>';
+  h+='<button class="btn" id="start"'+(p.length?'':' disabled')+'>'+homeStartText(p)+'</button>';
+  h+='<div id="home-live-sum" class="home-sum">'+homeLiveSummaryHtml(p)+'</div></div>';
+  h+='<div class="meta">টপিক বেছে নিন। প্রতিটি বিষয়ের পাশে চাইলে আলাদা প্রশ্ন সংখ্যা (অটো/কাস্টম) লিখতে পারেন। প্রতি ভুল উত্তরে '+bn(NEG)+' নম্বর কাটা যায়।</div>';
   if(!Q.length)return h+'<div class="panel meta">ডেটাবেস থেকে প্রশ্ন লোড হয়নি বা কোনো প্রশ্ন নেই।</div>';
   h+=topicSortSelect("topicSort",c.topicSort||"default",STU_SORT_OPTS);
   Object.keys(T).forEach(function(s){
@@ -1883,7 +1972,7 @@ function listTab(kind){
 function examCardInner(id,idx){
   var q=BY[id],e=V.ex,L=optL();if(!q)return '<div class="meta">প্রশ্নটি পাওয়া যায়নি (হয়তো মুছে ফেলা হয়েছে)।</div>';
   var revMode=e.reveal||V.cfg.reveal,showTop=(e.showTopic!==undefined)?e.showTopic:V.cfg.showTopic,a=e.a[id],answered=a!==undefined,show=answered&&revMode==="instant",isLocked=!!(e.lock&&answered);
-  var h='<div class="meta">প্রশ্ন '+bn(idx+1)+(isLocked?' · 🔒 লক':'')+'</div><div class="tags">'+(showTop?'<span>'+esc(q.s)+' – '+esc(q.t)+'</span>':'')+(q.id?'<span data-notr>ID: '+esc(q.id)+'</span>':'')+(q.i?'<span>'+esc(q.i)+(q.y?' '+esc(q.y):'')+'</span>':'')+(q.v?'<span>উত্তর যাচাই হয়নি</span>':'')+'<button class="star" data-fav="'+id+'" aria-label="পছন্দের তালিকায় রাখুন">'+(S.fav[id]?'★':'☆')+'</button></div><p class="q">'+esc(q.q)+'</p><div class="opts-grid '+optClass(q.o)+'">';
+  var h='<div class="meta">প্রশ্ন '+bn(idx+1)+(isLocked?' · 🔒 লক':'')+'</div><div class="tags">'+(showTop?'<span>'+esc(q.s)+' – '+esc(q.t)+'</span>':'')+(q.id?'<span data-notr>ID: '+esc(q.id)+'</span>':'')+(q.i?'<span>'+esc(q.i)+(q.y?' '+esc(q.y):'')+'</span>':'')+(q.v?'<span>উত্তর যাচাই হয়নি</span>':'')+cardDiffControl(q,false)+'<button class="star" data-fav="'+id+'" aria-label="পছন্দের তালিকায় রাখুন">'+(S.fav[id]?'★':'☆')+'</button></div><p class="q">'+esc(q.q)+'</p><div class="opts-grid '+optClass(q.o)+'">';
   q.o.forEach(function(t,k){
     var c="opt",m=a===k?'✓ নির্বাচিত':'';if(a===k)c+=" sel";
     if(isLocked)c+=" locked-btn";
@@ -1952,7 +2041,7 @@ function mtFolderView(){
 }
 function trashView(){
   if(!V.trash.loaded&&!V.trash.loading)loadTrashAttempts();
-  var h='<button class="btn alt" data-act="trash-back" style="margin:0 0 10px">← পরীক্ষার তালিকায় ফিরুন</button><h1>🗑️ ট্র্যাশ (৭ দিন)</h1><p class="meta">মুছে ফেলা পরীক্ষা ও মডেল টেস্ট এখানে ৭ দিন জমা থাকবে। ৭ দিন পর স্থায়ীভাবে মুছে যাবে।</p>';
+  var h='<button class="btn alt" data-act="trash-back" style="margin:0 0 10px">← ফিরে যান</button><h1>🗑️ ট্র্যাশ (৭ দিন)</h1><p class="meta">মুছে ফেলা পরীক্ষা ও মডেল টেস্ট এখানে ৭ দিন জমা থাকবে। ৭ দিন পর স্থায়ীভাবে মুছে যাবে।</p>';
   if(V.trash.err)h+='<div class="panel" style="color:var(--bad)">লোড হয়নি: '+esc(V.trash.err)+'</div>';
   if(V.trash.loading&&!V.trash.items.length)return h+'<p class="meta">লোড হচ্ছে…</p>';
   var items=V.trash.items||[];
@@ -1980,9 +2069,9 @@ function examsView(){
   if(V.mtFolderOpen)return mtFolderView();
   if(!V.att.loaded&&!V.att.loading)loadMoreAttempts(true);
   var run=S.exams.filter(function(x){return x.status!=="done";});
-  var doneMap={},done=V.att.items.filter(function(x){return !x.mtId&&!x.deletedAt;});
+  var doneMap={},done=V.att.items.filter(function(x){return !x.mtId&&!x.deletedAt&&!x.mtTrashedAt;});
   done.forEach(function(x){doneMap[x.id]=1;});
-  if(V.justDone)Object.keys(V.justDone).forEach(function(jid){if(!doneMap[jid]&&!V.justDone[jid].deletedAt){doneMap[jid]=1;done.push(V.justDone[jid]);}});
+  if(V.justDone)Object.keys(V.justDone).forEach(function(jid){if(!doneMap[jid]&&!V.justDone[jid].deletedAt&&!V.justDone[jid].mtTrashedAt){doneMap[jid]=1;done.push(V.justDone[jid]);}});
   done.sort(function(a,b){return (b.finishedAt||b.at||0)-(a.finishedAt||a.at||0);});
   var h='<h1>পরীক্ষা</h1>';
   h+='<button class="card" data-act="mt-folder-open" style="display:block;width:100%;text-align:left;font:inherit;color:var(--ink);cursor:pointer;border-color:var(--accent)"><b>🏆 মডেল টেস্ট ফোল্ডার</b><div class="meta" style="margin:2px 0 0">অংশ নেওয়া সব মডেল টেস্টের ইতিহাস, ফলাফল ও মেরিট লিস্ট দেখুন →</div></button>';
@@ -2006,7 +2095,7 @@ function examsView(){
   return h;
 }
 function wrongList(){return Object.keys(S.wrong).filter(function(id){return BY[id];}).map(function(id){return BY[id];});}
-function latestAnswer(exams,id){var list=(exams||[]).filter(function(x){return x&&!x.deletedAt;}).slice().sort(function(a,b){return (b.finishedAt||b.at||0)-(a.finishedAt||a.at||0);});for(var i=0;i<list.length;i++){if(list[i].a&&list[i].a[id]!==undefined)return list[i].a[id];}return undefined;}
+function latestAnswer(exams,id){var list=(exams||[]).filter(function(x){return x&&!x.deletedAt&&!x.mtTrashedAt;}).slice().sort(function(a,b){return (b.finishedAt||b.at||0)-(a.finishedAt||a.at||0);});for(var i=0;i<list.length;i++){if(list[i].a&&list[i].a[id]!==undefined)return list[i].a[id];}return undefined;}
 function renderWrongListUI(wr,exams,isAdminUser){
   var cnt={},L=optL();wr.forEach(function(q){var k=q.s+"||"+q.t;cnt[k]=(cnt[k]||0)+1;});
   var keys=Object.keys(cnt).sort(function(a,b){return cnt[b]-cnt[a];});
@@ -2033,27 +2122,137 @@ function wrongView(){
   var wr=wrongList();
   return '<button class="btn alt" data-act="wrongback" style="margin:0 0 10px">← ফিরে যান</button><h1>বর্তমান ভুল প্রশ্ন ('+bn(wr.length)+'টি)</h1><p class="meta">সঠিক উত্তর দিলে এখান থেকে সরে যাবে।</p>'+renderWrongListUI(wr,V.att.items.concat(V.mtAtt.items),false);
 }
-function prog(){
-  var seen=0,r=0,w=0,T=tree(),weak=[];
-  Q.forEach(function(x){if(S.seen[x.id])seen++;var st=S.st[x.id];if(st){r+=st[0];w+=st[1];}});
-  var wr=wrongList(),acc=r+w?Math.round(r/(r+w)*100):0,comp=Q.length?Math.round(seen/Q.length*100):0;
-  var h='<h1>অগ্রগতি</h1><div class="panel"><div class="total">'+bn(seen)+' / '+bn(Q.length)+'</div><div class="bar"><i style="width:'+comp+'%"></i></div><div class="meta" style="margin:0">প্রশ্ন দেওয়া হয়েছে ('+bn(comp)+'%) · মোট নির্ভুলতা '+bn(acc)+'% · বর্তমানে ভুল '+bn(wr.length)+'টি</div></div>';
-  h+='<button class="card" data-act="wrongopen" style="display:block;width:100%;text-align:left;font:inherit;color:var(--ink);cursor:pointer"><b>বর্তমান ভুল প্রশ্ন</b> ('+bn(wr.length)+'টি)<div class="meta">ক্লিক করে ভুল প্রশ্ন দেখুন →</div></button>';
-  h+='<button class="card" data-act="myreqs" style="display:block;width:100%;text-align:left;font:inherit;color:var(--ink);cursor:pointer"><b>আমার সংশোধন প্রস্তাব</b><div class="meta">পাঠানো প্রস্তাবগুলোর অবস্থা (Approved / Rejected) দেখুন →</div></button>';
-  Object.keys(T).forEach(function(s){Object.keys(T[s]).forEach(function(t){var qs=T[s][t],a=0,b=0;qs.forEach(function(x){var st=S.st[x.id];if(st){a+=st[0];b+=st[1];}});if(a+b>0){var p=Math.round(a/(a+b)*100);if(p<75)weak.push({s:s,t:t,pct:p,w:b,key:s+"||"+t});}});});
+function computeMTProgress(mtAttempts){
+  var active=(mtAttempts||[]).filter(function(x){return x&&!x.deletedAt&&!x.mtTrashedAt;});
+  active.sort(function(a,b){return (b.finishedAt||b.at||0)-(a.finishedAt||a.at||0);});
+  var prog=computeProgressFromAttempts(active),sumSc=0,sumN=0,totC=0,totW=0,totSk=0;
+  active.forEach(function(x){
+    var r=computeResultStats(x);
+    sumSc+=r.sc;sumN+=r.n;totC+=r.c;totW+=r.w;totSk+=r.sk;
+  });
+  var mtWrList=Object.keys(prog.wrong).filter(function(id){return !!BY[id];}).map(function(id){return BY[id];});
+  return {
+    items:active,totalTests:active.length,sumScore:sumSc,sumFull:sumN,
+    avgPct:sumN?Math.max(0,Math.round(sumSc/sumN*100)):0,
+    totC:totC,totW:totW,totSk:totSk,
+    acc:(totC+totW)?Math.round(totC/(totC+totW)*100):0,
+    prog:prog,wrongList:mtWrList
+  };
+}
+function mtWrongView(){
+  if(!V.mtAtt.loaded&&!V.mtAtt.loading)loadMTFolderAttempts();
+  var mtP=computeMTProgress(V.mtAtt.items);
+  return '<button class="btn alt" data-act="wrongback" style="margin:0 0 10px">← ফিরে যান</button><h1>🏆 মডেল টেস্টের ভুল প্রশ্ন ('+bn(mtP.wrongList.length)+'টি)</h1><p class="meta">শুধু অংশ নেওয়া মডেল টেস্টগুলোতে সর্বশেষ ভুল থাকা প্রশ্নসমূহ।</p>'+renderWrongListUI(mtP.wrongList,mtP.items,false);
+}
+function weakTopicsFromSt(stMap){
+  var T=tree(),weak=[];
+  Object.keys(T).forEach(function(s){
+    Object.keys(T[s]).forEach(function(t){
+      var qs=T[s][t],a=0,b=0;
+      qs.forEach(function(x){var st=stMap[x.id];if(st){a+=st[0];b+=st[1];}});
+      if(a+b>0){var p=Math.round(a/(a+b)*100);if(p<75)weak.push({s:s,t:t,pct:p,w:b,c:a,key:s+"||"+t});}
+    });
+  });
   weak.sort(function(x,y){return x.pct-y.pct||y.w-x.w;});
-  if(weak.length){
-    h+='<div class="panel"><div style="font-weight:700;margin-bottom:6px">দুর্বল টপিক (প্র্যাকটিস করুন)</div>';
-    weak.slice(0,3).forEach(function(wk){h+='<div class="weak-row"><div><b>'+esc(tlabel(wk.t))+'</b><div class="meta" style="margin:0">নির্ভুলতা '+bn(wk.pct)+'% · ভুল '+bn(wk.w)+'টি</div></div><button class="btn sm" data-act="weak-prac" data-key="'+esc(wk.key)+'">প্র্যাকটিস করুন</button></div>';});
+  return weak;
+}
+function renderWeakTopicsHtml(weak,isAdminUser,isMT){
+  if(!weak.length)return '';
+  var h='<div class="panel"><div style="font-weight:700;margin-bottom:6px">'+(isMT?'🏆 মডেল টেস্টে দুর্বল টপিক (< ৭৫%)':'⚠️ দুর্বল টপিক (< ৭৫%)')+'</div>';
+  weak.slice(0,isAdminUser?6:4).forEach(function(wk){
+    var isCrit=wk.pct<50,badge='<span class="weak-badge '+(isCrit?'crit':'warn')+'">'+(isCrit?'🔴':'🟡')+' '+bn(wk.pct)+'%</span>';
+    h+='<div class="weak-row"><div>'+badge+'<b>'+esc(tlabel(wk.t))+'</b><div class="meta" style="margin:2px 0 0">'+esc(wk.s)+' · সঠিক '+bn(wk.c)+' · ভুল '+bn(wk.w)+'টি</div></div>'+(isAdminUser?'':'<button class="btn sm" data-act="weak-prac" data-key="'+esc(wk.key)+'">প্র্যাকটিস করুন</button>')+'</div>';
+  });
+  return h+'</div>';
+}
+function renderTopicProgressTableHtml(stMap,seenMap,onlyAttempted){
+  var T=tree(),rows=[];
+  Object.keys(T).forEach(function(s){
+    Object.keys(T[s]).forEach(function(t){
+      var qs=T[s][t],sn=0,a=0,b=0;
+      qs.forEach(function(x){if(seenMap[x.id])sn++;var st=stMap[x.id];if(st){a+=st[0];b+=st[1];}});
+      if(onlyAttempted&&!(a+b))return;
+      rows.push({s:s,t:t,n:qs.length,sn:sn,w:b,c:a,att:a+b,pct:qs.length?Math.round(sn/qs.length*100):0,acc:(a+b)?Math.round(a/(a+b)*100):null});
+    });
+  });
+  if(!rows.length)return '<div class="panel meta">এখনো কোনো টপিকে পরীক্ষা দেওয়া হয়নি।</div>';
+  var h='<table><tr><th>টপিক</th><th>দেওয়া</th><th>ভুল</th><th>নির্ভুল</th></tr>',lastS=null;
+  rows.forEach(function(r){
+    if(r.s!==lastS){lastS=r.s;h+='<tr><th colspan="4" style="background:var(--bg);color:var(--ink);text-align:left;padding:6px 10px">'+esc(r.s)+'</th></tr>';}
+    var barW=onlyAttempted?(r.acc!=null?r.acc:0):r.pct;
+    h+='<tr><td>'+esc(tlabel(r.t))+'<div class="bar" style="height:4px;margin:4px 0 0"><i style="width:'+barW+'%"></i></div></td><td>'+(onlyAttempted?bn(r.att):bn(r.sn)+'/'+bn(r.n))+'</td><td>'+bn(r.w)+'</td><td>'+(r.acc!=null?bn(r.acc)+'%':'–')+'</td></tr>';
+  });
+  return h+'</table>';
+}
+function renderOverallProgressBody(opts){
+  var seenMap=opts.seenMap||{},wrongMap=opts.wrongMap||{},stMap=opts.stMap||{},isAdmin=!!opts.isAdmin;
+  var seen=0,r=0,w=0;
+  Q.forEach(function(x){if(seenMap[x.id])seen++;var st=stMap[x.id];if(st){r+=st[0];w+=st[1];}});
+  var wrCnt=Object.keys(wrongMap).filter(function(id){return !!BY[id];}).length;
+  var acc=r+w?Math.round(r/(r+w)*100):0,comp=Q.length?Math.round(seen/Q.length*100):0;
+  var h='<div class="panel"><div class="total">'+bn(seen)+' / '+bn(Q.length)+'</div><div class="bar"><i style="width:'+comp+'%"></i></div><div class="meta" style="margin:0">প্রশ্ন দেওয়া হয়েছে ('+bn(comp)+'%) · মোট নির্ভুলতা <b>'+bn(acc)+'%</b> · বর্তমানে ভুল <b>'+bn(wrCnt)+'টি</b></div></div>';
+  h+='<button class="card" data-act="'+(isAdmin?'uwrongopen':'wrongopen')+'" style="display:block;width:100%;text-align:left;font:inherit;color:var(--ink);cursor:pointer"><b>বর্তমান ভুল প্রশ্ন</b> ('+bn(wrCnt)+'টি)<div class="meta" style="margin:2px 0 0">ক্লিক করে টপিক অনুযায়ী ভুল প্রশ্ন দেখুন →</div></button>';
+  if(!isAdmin)h+='<button class="card" data-act="myreqs" style="display:block;width:100%;text-align:left;font:inherit;color:var(--ink);cursor:pointer"><b>আমার সংশোধন প্রস্তাব</b><div class="meta" style="margin:2px 0 0">পাঠানো প্রস্তাবগুলোর অবস্থা (Approved / Rejected) দেখুন →</div></button>';
+  h+=renderWeakTopicsHtml(weakTopicsFromSt(stMap),isAdmin,false);
+  h+='<h2>বিষয় ও টপিকভিত্তিক অগ্রগতি</h2>'+renderTopicProgressTableHtml(stMap,seenMap,false);
+  h+='<button class="card" data-act="'+(isAdmin?'utrash-open':'prog-trash-open')+'" style="display:block;width:100%;text-align:left;font:inherit;color:var(--ink);cursor:pointer;margin-top:14px"><b>🗑️ ৭ দিনের ট্র্যাশ (Trash)</b><div class="meta" style="margin:2px 0 0">'+(isAdmin?'ছাত্রের ডিলিট করা পরীক্ষা ও মডেল টেস্ট দেখুন বা রিস্টোর করুন →':'মুছে ফেলা পরীক্ষা ও মডেল টেস্ট দেখুন বা ফিরিয়ে আনুন →')+'</div></button>';
+  h+='<h2>সাধারণ পরীক্ষার ইতিহাস</h2>';
+  if(opts.err)h+='<div class="panel" style="color:var(--bad)">লোড হয়নি: '+esc(opts.err)+'</div>';
+  var regList=opts.regItems||[];
+  if(opts.loading&&!regList.length)h+='<p class="meta">লোড হচ্ছে…</p>';
+  else if(!regList.length)h+='<div class="panel meta">এখনো কোনো সাধারণ পরীক্ষা শেষ হয়নি।</div>';
+  regList.forEach(function(x){
+    var ok=(x.ids||[]).filter(function(id){return !!BY[id];}),c=0,w2=0,exNeg=x.neg!=null?x.neg:NEG;
+    ok.forEach(function(id){var a=(x.a||{})[id];if(a===undefined)return;a===BY[id].a?c++:w2++;});
+    h+='<div class="card"><b>'+esc(x.name)+'</b>'+(x.favRev?' <span class="off-badge">Rev '+bn(x.favRev)+'</span>':'')+'<div class="meta">'+fmt(x.finishedAt||x.at)+' · সঠিক '+bn(c)+', ভুল '+bn(w2)+', নম্বর '+bn((c-w2*exNeg).toFixed(2))+'/'+bn(ok.length)+'</div>';
+    if(isAdmin){
+      h+='<button class="btn alt" data-act="uexam" data-exid="'+x.id+'" style="margin:0 0 6px">ফলাফল ও প্রশ্ন দেখুন</button><button class="btn alt" data-act="uexdel" data-exid="'+x.id+'" style="margin:0;color:var(--bad)">🗑️ ট্র্যাশে পাঠান</button>';
+    }else{
+      h+='<button class="btn alt" data-act="exres" data-exid="'+x.id+'" style="margin:0 0 6px">ফলাফল দেখুন</button><div class="btn-row"><button class="btn alt sm" data-act="pdf-q" data-exid="'+x.id+'">📄 PDF (প্রশ্ন)</button><button class="btn alt sm" data-act="pdf-a" data-exid="'+x.id+'">📄 PDF (উত্তরসহ)</button></div>'+delPart(x);
+    }
     h+='</div>';
+  });
+  if(opts.hasMore)h+='<button class="btn alt" data-act="'+(isAdmin?'uattmore':'attmore')+'"'+(opts.loading?' disabled':'')+'>'+(opts.loading?'লোড হচ্ছে…':'আরও দেখুন')+'</button>';
+  if(!isAdmin)h+='<p class="meta" style="margin-top:14px">আপনার অগ্রগতি অ্যাকাউন্টে সেভ হচ্ছে।</p><button class="btn alt" id="logout">লগ আউট</button>';
+  return h;
+}
+function renderMTProgressBody(opts){
+  var isAdmin=!!opts.isAdmin,mtItems=opts.mtItems||[];
+  if(opts.loading&&!mtItems.length)return '<p class="meta">মডেল টেস্টের তথ্য লোড হচ্ছে…</p>';
+  if(opts.err)return '<div class="panel" style="color:var(--bad)">লোড হয়নি: '+esc(opts.err)+'</div>';
+  var mtP=computeMTProgress(mtItems);
+  if(!mtP.totalTests)return '<div class="panel meta">এখনো কোনো মডেল টেস্টে অংশগ্রহণ করা হয়নি।</div>';
+  var h='<div class="panel"><div class="total">'+bn(mtP.totalTests)+'টি মডেল টেস্ট</div><div class="bar"><i style="width:'+mtP.avgPct+'%"></i></div><div class="meta" style="margin:0">মোট প্রাপ্ত নম্বর: <b>'+bn(mtP.sumScore.toFixed(2))+' / '+bn(mtP.sumFull)+'</b> (গড় স্কোর <b>'+bn(mtP.avgPct)+'%</b>)<br>মডেল টেস্ট নির্ভুলতা: <b>'+bn(mtP.acc)+'%</b> · সঠিক '+bn(mtP.totC)+' · ভুল '+bn(mtP.totW)+' · স্কিপ '+bn(mtP.totSk)+'</div></div>';
+  h+='<button class="card" data-act="'+(isAdmin?'umtwrongopen':'mtwrongopen')+'" style="display:block;width:100%;text-align:left;font:inherit;color:var(--ink);cursor:pointer"><b>🏆 মডেল টেস্টের ভুল প্রশ্ন</b> ('+bn(mtP.wrongList.length)+'টি)<div class="meta" style="margin:2px 0 0">শুধু মডেল টেস্টগুলোতে করা ভুল প্রশ্ন দেখুন →</div></button>';
+  h+=renderWeakTopicsHtml(weakTopicsFromSt(mtP.prog.st),isAdmin,true);
+  h+='<h2>টেস্ট-ভিত্তিক উন্নতি ও ইতিহাস ('+bn(mtP.totalTests)+'টি)</h2>';
+  mtP.items.forEach(function(x){
+    var r=computeResultStats(x),pct=r.n?Math.max(0,Math.min(100,Math.round(r.sc/r.n*100))):0;
+    h+='<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap"><b>'+esc(x.name)+'</b><span class="off-badge"><b>'+bn(pct)+'%</b></span></div><div class="bar" style="margin:6px 0"><i style="width:'+pct+'%"></i></div><div class="meta" style="margin:0 0 8px">'+fmt(x.finishedAt||x.at)+' · নম্বর <b>'+bn(r.sc.toFixed(2))+'/'+bn(r.n)+'</b> · সঠিক '+bn(r.c)+' · ভুল '+bn(r.w)+' · স্কিপ '+bn(r.sk)+'</div><div class="btn-row">';
+    if(isAdmin){
+      h+='<button class="btn alt sm" data-act="uexam" data-exid="'+x.id+'">ফলাফল ও প্রশ্ন</button><button class="btn alt sm" data-act="mt-lb" data-mtid="'+x.mtId+'">🏆 মেরিট লিস্ট</button><button class="btn alt sm" data-act="uexdel" data-exid="'+x.id+'" style="color:var(--bad)">🗑️ ট্র্যাশে পাঠান</button>';
+    }else{
+      h+='<button class="btn alt sm" data-act="exres" data-exid="'+x.id+'">ফলাফল ও প্রশ্ন</button><button class="btn alt sm" data-act="mt-lb" data-mtid="'+x.mtId+'">🏆 মেরিট লিস্ট</button><button class="btn alt sm" data-act="pdf-q" data-exid="'+x.id+'">📄 প্রশ্ন</button><button class="btn alt sm" data-act="pdf-a" data-exid="'+x.id+'">📄 উত্তরসহ</button>';
+    }
+    h+='</div>'+(isAdmin?'':delPart(x))+'</div>';
+  });
+  h+='<h2>বিষয়ভিত্তিক মডেল টেস্ট অগ্রগতি</h2>'+renderTopicProgressTableHtml(mtP.prog.st,mtP.prog.seen,true);
+  return h;
+}
+function prog(){
+  var pTab=V.progTab||"overall";
+  if(pTab==="overall"&&!V.att.loaded&&!V.att.loading)loadMoreAttempts(true);
+  if(!V.mtAtt.loaded&&!V.mtAtt.loading)loadMTFolderAttempts();
+  var h='<h1>অগ্রগতি</h1>';
+  h+='<div class="chips" style="margin-top:0"><button class="chip" data-act="progtab" data-pt="overall" aria-pressed="'+(pTab==="overall")+'">📊 সামগ্রিক অগ্রগতি</button><button class="chip" data-act="progtab" data-pt="mt" aria-pressed="'+(pTab==="mt")+'">🏆 মডেল টেস্ট অগ্রগতি</button></div>';
+  if(pTab==="mt"){
+    return h+renderMTProgressBody({mtItems:V.mtAtt.items,loading:V.mtAtt.loading,err:V.mtAtt.err,isAdmin:false});
   }
-  h+='<h2>বিষয়ভিত্তিক অগ্রগতি</h2><table><tr><th>টপিক</th><th>দেওয়া</th><th>ভুল</th><th>নির্ভুল</th></tr>';
-  Object.keys(T).forEach(function(s){Object.keys(T[s]).forEach(function(t){
-    var qs=T[s][t],sn=0,a=0,b=0;qs.forEach(function(x){if(S.seen[x.id])sn++;var st=S.st[x.id];if(st){a+=st[0];b+=st[1];}});
-    var pct=qs.length?Math.round(sn/qs.length*100):0;
-    h+='<tr><td>'+esc(tlabel(t))+'<div class="bar" style="height:4px;margin:4px 0 0"><i style="width:'+pct+'%"></i></div></td><td>'+bn(sn)+'/'+bn(qs.length)+'</td><td>'+bn(qs.filter(function(x){return S.wrong[x.id];}).length)+'</td><td>'+(a+b?bn(Math.round(a/(a+b)*100))+'%':'–')+'</td></tr>';
-  });});
-  return h+'</table><p class="meta" style="margin-top:14px">আপনার অগ্রগতি অ্যাকাউন্টে সেভ হচ্ছে।</p><button class="btn alt" id="logout">লগ আউট</button>';
+  var doneMap={},done=V.att.items.filter(function(x){return !x.mtId&&!x.deletedAt&&!x.mtTrashedAt;});
+  done.forEach(function(x){doneMap[x.id]=1;});
+  if(V.justDone)Object.keys(V.justDone).forEach(function(jid){if(!doneMap[jid]&&!V.justDone[jid].deletedAt&&!V.justDone[jid].mtTrashedAt){doneMap[jid]=1;done.push(V.justDone[jid]);}});
+  done.sort(function(a,b){return (b.finishedAt||b.at||0)-(a.finishedAt||a.at||0);});
+  return h+renderOverallProgressBody({seenMap:S.seen,wrongMap:S.wrong,stMap:S.st,regItems:done,hasMore:V.att.hasMore,loading:V.att.loading,err:V.att.err,isAdmin:false});
 }
 
 /* ===== ১১. ফর্ম হেল্পার ও সংশোধন / রিস্টোর অনুরোধ ===== */
@@ -2406,7 +2605,7 @@ function reqBulkApprove(){
   });
 }
 
-/* ===== ১২. অ্যাডমিন: প্রশ্ন CRUD, ইমপোর্ট, ৭-বাই-৭ হিস্ট্রি ও ৭-দিনের ট্র্যাশ ===== */
+/* ===== ১২. অ্যাডমিন: প্রশ্ন CRUD, ইমপোর্ট, ৭-বাই-৭ হিস্ট্রি ও Unified Topic Manager ===== */
 function formDirty(){
   var els=app.querySelectorAll("input,textarea,select");
   for(var i=0;i<els.length;i++){
@@ -2713,6 +2912,35 @@ function topicBulkRename(s,t){
   if(V.adm)V.adm.key=newS+"||"+newT;
   writeAll(list.map(function(x){return Object.assign({},x,{s:newS,t:newT});}),"টপিক রিনেম: "+t+" → "+newT,true,false);
 }
+function deleteTopicAndQuestions(idx){
+  var it=TOPIC_LIST[idx];if(!it)return;
+  var qs=Q.filter(function(x){return x.s===it.s&&x.t===it.t;});
+  if(qs.length){
+    if(!confirm("⚠️ সতর্কতা: '"+it.s+" – "+tlabel(it.t)+"' টপিকটি এবং এর ভেতরের "+qs.length+"টি প্রশ্ন ডাটাবেস থেকে সম্পূর্ণ মুছে ফেলা হবে!\r\n\r\nএগিয়ে যাবেন?"))return;
+  }else{
+    if(!confirm("'"+tlabel(it.t)+"' টপিকটি লিস্ট থেকে মুছে ফেলবেন?"))return;
+  }
+  var now=nextUpd(),chunks=[];for(var i=0;i<qs.length;i+=400)chunks.push(qs.slice(i,i+400));
+  chunks.reduce(function(p,chunk){
+    return p.then(function(){
+      var b=DB.batch(),chLog=[];
+      chunk.forEach(function(q){
+        var del={deleted:true,id:q.id,upd:now};
+        chLog.push({id:q.id,before:snapOf(q.id),after:del});
+        b.set(DB.collection("questions").doc(q.id),del);
+        RAW[q.id]=del;
+      });
+      return b.commit().then(function(){return logChanges(chLog,"টপিক ও প্রশ্ন ডিলিট: "+it.t);});
+    });
+  },Promise.resolve()).then(function(){
+    TOPIC_LIST.splice(idx,1);
+    return Promise.all([saveTopicConfig(),syncQuestionCache(),bumpQMeta(now,qs.length>0)]);
+  }).then(function(){
+    buildFrom(RAW);
+    alert("মুছে ফেলা হয়েছে: '"+tlabel(it.t)+"'"+(qs.length?" ("+qs.length+"টি প্রশ্নসহ)":""));
+    render();
+  }).catch(function(err){alert("মুছা যায়নি: "+err.message);});
+}
 function admTopicsView(){
   if(!TOPIC_LIST.length)TOPIC_LIST=masterTopics().slice();
   var cntMap={},subs=[];
@@ -2720,17 +2948,19 @@ function admTopicsView(){
   TOPIC_LIST.forEach(function(it){if(subs.indexOf(it.s)<0)subs.push(it.s);});
   var h='<button class="btn alt" data-act="topics-back" style="margin:0 0 10px">← ড্যাশবোর্ডে ফিরুন</button><h1>📚 টপিক লিস্ট ম্যানেজার</h1>';
   h+='<div class="panel"><h3 style="margin-top:0">+ নতুন বিষয় বা টপিক যোগ</h3><div class="grid2"><div>'+fld("বিষয় (Subject)","tl_s","")+'</div><div>'+fld("টপিকের নাম (Topic)","tl_t","")+'</div></div><button class="btn sm" data-act="tl-add" style="margin-top:8px">+ যোগ ও সেভ করুন</button></div>';
-  h+='<p class="meta">মোট '+bn(TOPIC_LIST.length)+'টি টপিক। ↑ / ↓ দিয়ে হোম ও প্রোগ্রেসের সিরিয়াল সাজান।</p>';
+  h+='<p class="meta">মোট '+bn(TOPIC_LIST.length)+'টি টপিক · '+bn(Q.length)+'টি প্রশ্ন। ↑↓ সিরিয়াল, ✎ রিনেম, 👁️ প্রশ্ন দেখুন, 🗑️ সম্পূর্ণ টপিক ও তার প্রশ্ন ডিলিট।</p>';
   subs.forEach(function(sub){
-    h+='<div class="panel"><h3 style="margin:0 0 8px;color:var(--ink)">'+esc(sub)+'</h3>';
     var indices=[];TOPIC_LIST.forEach(function(it,idx){if(it.s===sub)indices.push(idx);});
+    var subQ=indices.reduce(function(a,idx){var it=TOPIC_LIST[idx];return a+(cntMap[it.s+"||"+it.t]||0);},0);
+    h+='<div class="panel"><h3 style="margin:0 0 8px;color:var(--ink)">'+esc(sub)+' <small style="color:var(--muted);font-weight:400">('+bn(subQ)+'টি প্রশ্ন)</small></h3>';
     indices.forEach(function(idx,pos){
-      var it=TOPIC_LIST[idx],c=cntMap[it.s+"||"+it.t]||0;
-      h+='<div class="weak-row"><div style="flex:1"><b>'+esc(tlabel(it.t))+'</b> <small class="meta">('+bn(c)+'টি প্রশ্ন)</small></div>'+
-        '<div style="display:flex;gap:4px"><button class="btn alt sm" data-act="tl-up" data-idx="'+idx+'"'+(pos===0?' disabled':'')+'>↑</button>'+
-        '<button class="btn alt sm" data-act="tl-down" data-idx="'+idx+'"'+(pos===indices.length-1?' disabled':'')+'>↓</button>'+
-        '<button class="btn alt sm" data-act="tl-ren" data-idx="'+idx+'">✎</button>'+
-        '<button class="btn alt sm" data-act="tl-del" data-idx="'+idx+'" style="color:var(--bad)">✕</button></div></div>';
+      var it=TOPIC_LIST[idx],k=it.s+"||"+it.t,c=cntMap[k]||0;
+      h+='<div class="weak-row" style="flex-wrap:wrap"><div style="flex:1;min-width:140px"><b>'+esc(tlabel(it.t))+'</b> <small class="meta">('+bn(c)+'টি প্রশ্ন)</small></div>'+
+        '<div style="display:flex;gap:4px;flex-wrap:wrap"><button class="btn alt sm" data-act="tl-up" data-idx="'+idx+'"'+(pos===0?' disabled':'')+' title="উপরে">↑</button>'+
+        '<button class="btn alt sm" data-act="tl-down" data-idx="'+idx+'"'+(pos===indices.length-1?' disabled':'')+' title="নিচে">↓</button>'+
+        '<button class="btn alt sm" data-act="tl-view" data-key="'+esc(k)+'" title="প্রশ্ন দেখুন">👁️ প্রশ্ন দেখুন</button>'+
+        '<button class="btn alt sm" data-act="tl-ren" data-idx="'+idx+'" title="রিনেম">✎</button>'+
+        '<button class="btn alt sm" data-act="tl-del" data-idx="'+idx+'" style="color:var(--bad)" title="সম্পূর্ণ টপিক ও প্রশ্ন ডিলিট">🗑️</button></div></div>';
     });
     h+='</div>';
   });
@@ -3052,6 +3282,7 @@ function histView(){
 }
 function adminView(){
   if(V.imp)return impView();
+  if(V.adm&&V.adm.key)return topicView();
   if(V.admTopics)return admTopicsView();
   if(V.admLog)return admUsageLogView();
   if(V.admHist)return histView();
@@ -3060,28 +3291,38 @@ function adminView(){
   if(V.admMTView)return admMTDetailView();
   if(V.admMT)return admMTView();
   if(V.admReqs)return admReqsView();
-  if(V.adm&&V.adm.key)return topicView();
   return topicTree();
 }
-/* ===== ১৩. অ্যাডমিন: লাইভ মডেল টেস্ট, মেরিট লিস্ট সিঙ্ক ও ড্যাশবোর্ড ===== */
+
+/* ===== ১৩. অ্যাডমিন: লাইভ মডেল টেস্ট, ৭ দিনের ট্র্যাশ/রিস্টোর, মেরিট লিস্ট ও ড্যাশবোর্ড ===== */
 function isLockedByOtherMT(q,editMtId){return !!(q.usedMT&&q.usedMT.some(function(id){return id!==editMtId;}));}
 function mtSortSubjects(list,pref){pref=pref||[];var seen=[];list.forEach(function(s){if(seen.indexOf(s)<0)seen.push(s);});return seen.map(function(s,i){var p=pref.indexOf(s);return {s:s,r:p>=0?p:1000+subjRank(s),i:i};}).sort(function(a,b){return (a.r-b.r)||(a.i-b.i);}).map(function(x){return x.s;});}
 function mtActiveSubjects(f){var out=[];Object.keys(f.selTopics||{}).forEach(function(k){if(f.selTopics[k]){var s=k.split("||")[0];if(out.indexOf(s)<0)out.push(s);}});return mtSortSubjects(out,f.subjOrder);}
 function mtOrderIds(ids,pref){var groups={},subs=[];ids.forEach(function(id){var q=BY[id],s=q?q.s:"";if(!groups[s]){groups[s]=[];subs.push(s);}groups[s].push(id);});var res=[];mtSortSubjects(subs,pref).forEach(function(s){res=res.concat(shuffle(groups[s]));});return res;}
 function admMTView(){
+  var tab=V.mtTab||"active";
   var h='<button class="btn alt" data-act="mt-back" style="margin:0 0 10px">← ড্যাশবোর্ডে ফিরুন</button><h1>লাইভ মডেল টেস্ট ম্যানেজমেন্ট</h1><div class="panel"><button class="btn" data-act="mt-new" style="margin:0">+ নতুন মডেল টেস্ট তৈরি করুন</button></div>';
+  h+='<div class="chips" style="margin-top:0"><button class="chip" data-act="mt-tab" data-mttab="active" aria-pressed="'+(tab==="active")+'">📋 মডেল টেস্ট ('+bn(MT_LIST.length)+')</button><button class="chip" data-act="mt-tab" data-mttab="trash" aria-pressed="'+(tab==="trash")+'">🗑️ ট্র্যাশ (৭ দিন) ('+bn(MT_TRASH.length)+')</button></div>';
+  if(tab==="trash"){
+    if(!MT_TRASH.length)return h+'<div class="panel meta">মডেল টেস্ট ট্র্যাশ ফাঁকা আছে।</div>';
+    MT_TRASH.forEach(function(mt){
+      var dl=daysLeft(mt.expireAt);
+      h+='<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap"><b>'+esc(mt.title)+'</b><span class="warn-badge">বাকি '+bn(dl)+' দিন</span></div><div class="meta" style="margin:4px 0 8px">প্রশ্ন: '+bn((mt.qids||[]).length)+'টি · ট্র্যাশে: '+fmt(mt.deletedAt)+'</div><div class="btn-row"><button class="btn sm" data-act="mt-restore" data-mtid="'+mt.id+'"'+(V.mtBusy?' disabled':'')+'>↺ রিস্টোর করুন</button><button class="btn alt sm" data-act="mt-purge" data-mtid="'+mt.id+'" style="color:var(--bad)"'+(V.mtBusy?' disabled':'')+'>স্থায়ীভাবে মুছুন</button></div></div>';
+    });
+    return h;
+  }
   if(!MT_LIST.length)return h+'<div class="panel meta">এখনো কোনো মডেল টেস্ট তৈরি করা হয়নি।</div>';
   h+='<h2>তৈরি করা মডেল টেস্ট ('+bn(MT_LIST.length)+'টি)</h2>';
   var now=Date.now();
   MT_LIST.forEach(function(mt){
     var isPaused=mt.status==="paused"||mt.status==="cancelled",isLive=!isPaused&&mt.startAt<=now&&mt.endAt>=now,isSched=!isPaused&&mt.startAt>now;
     var badge=isPaused?'<span class="off-badge" style="color:var(--bad)">ড্রাফট / বন্ধ</span>':(isLive?'<span class="live-badge"><i class="live-dot"></i> লাইভ চলছে</span>':(isSched?'<span class="off-badge" style="color:var(--warn)">⏳ শিডিউলকৃত</span>':'<span class="off-badge">সমাপ্ত</span>'));
-    h+='<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap"><b>'+esc(mt.title)+'</b>'+badge+'</div><div class="meta" style="margin:4px 0 8px">প্রশ্ন: '+bn(mt.qids.length)+'টি · সময়: '+fmt(mt.startAt)+' থেকে '+fmt(mt.endAt)+' ('+fmtSec(mt.dur)+')</div><div class="btn-row"><button class="btn alt sm" data-act="mt-edit" data-mtid="'+mt.id+'">✎ এডিট</button><button class="btn alt sm" data-act="mt-details" data-mtid="'+mt.id+'">প্রশ্ন দেখুন ও রিলিজ</button><button class="btn alt sm" data-act="mt-lb" data-mtid="'+mt.id+'">মেরিট লিস্ট</button><button class="btn alt sm" data-act="mt-release-all" data-mtid="'+mt.id+'">সব রিলিজ</button><button class="btn alt sm" data-act="mt-del" data-mtid="'+mt.id+'" style="color:var(--bad)">মুছুন</button></div></div>';
+    h+='<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap"><b>'+esc(mt.title)+'</b>'+badge+'</div><div class="meta" style="margin:4px 0 8px">প্রশ্ন: '+bn(mt.qids.length)+'টি · সময়: '+fmt(mt.startAt)+' থেকে '+fmt(mt.endAt)+' ('+fmtSec(mt.dur)+')</div><div class="btn-row"><button class="btn alt sm" data-act="mt-edit" data-mtid="'+mt.id+'">✎ এডিট</button><button class="btn alt sm" data-act="mt-details" data-mtid="'+mt.id+'">প্রশ্ন দেখুন ও রিলিজ</button><button class="btn alt sm" data-act="mt-lb" data-mtid="'+mt.id+'">মেরিট লিস্ট</button><button class="btn alt sm" data-act="mt-release-all" data-mtid="'+mt.id+'">সব রিলিজ</button><button class="btn alt sm" data-act="mt-trash" data-mtid="'+mt.id+'" style="color:var(--bad)"'+(V.mtBusy?' disabled':'')+'>🗑️ ট্র্যাশে পাঠান</button></div></div>';
   });
   return h;
 }
 function admMTDetailView(){
-  var mt=MT_LIST.filter(function(x){return x.id===V.admMTView;})[0];
+  var mt=MT_LIST.concat(MT_TRASH).filter(function(x){return x.id===V.admMTView;})[0];
   if(!mt)return '<button class="btn alt" data-act="mt-back">← ফিরে যান</button><p class="meta">মডেল টেস্ট পাওয়া যায়নি।</p>';
   var h='<button class="btn alt" data-act="mt-list" style="margin:0 0 10px">← মডেল টেস্ট তালিকা</button><h1>'+esc(mt.title)+'</h1><p class="meta">মোট '+bn(mt.qids.length)+'টি প্রশ্ন · লক ও রিলিজ ম্যানেজমেন্ট</p><div class="btn-row" style="margin-bottom:12px"><button class="btn alt sm" data-act="mt-release-all" data-mtid="'+mt.id+'">সব প্রশ্ন রিলিজ করুন</button></div>';
   mt.qids.forEach(function(qid,idx){
@@ -3217,7 +3458,7 @@ function createModelTest(){
   }).catch(function(err){if(btn)btn.disabled=false;alert("সমস্যা: "+err.message);});
 }
 function releaseMTQuestions(mtId){
-  var mt=MT_LIST.filter(function(x){return x.id===mtId;})[0];if(!mt||!mt.qids||!mt.qids.length)return Promise.resolve();
+  var mt=MT_LIST.concat(MT_TRASH).filter(function(x){return x.id===mtId;})[0];if(!mt||!mt.qids||!mt.qids.length)return Promise.resolve();
   var now=nextUpd(),chunks=[];for(var i=0;i<mt.qids.length;i+=400)chunks.push(mt.qids.slice(i,i+400));
   return chunks.reduce(function(p,chunk){
     return p.then(function(){
@@ -3231,27 +3472,144 @@ function releaseMTQuestions(mtId){
     });
   },Promise.resolve()).then(function(){return Promise.all([syncQuestionCache(),bumpQMeta(now,false)]);});
 }
-function releaseAllMT(mtId){var mt=MT_LIST.filter(function(x){return x.id===mtId;})[0];if(!mt||!confirm("মডেল টেস্ট '"+mt.title+"'-এর সব প্রশ্ন কি নতুন মডেল টেস্টের জন্য উন্মুক্ত (Release) করবেন?"))return;releaseMTQuestions(mtId).then(function(){alert("সব প্রশ্ন রিলিজ করা হয়েছে।");render();}).catch(function(err){alert("সমস্যা: "+err.message);});}
+function lockMTQuestions(mt){
+  if(!mt||!mt.qids||!mt.qids.length)return Promise.resolve();
+  var now=nextUpd(),ops=[];
+  mt.qids.forEach(function(id){
+    var cur=BY[id];if(!cur)return;
+    var arr=(cur.usedMT||[]).slice();if(arr.indexOf(mt.id)<0)arr.push(mt.id);
+    cur.usedMT=arr;if(RAW[id])RAW[id].usedMT=arr;
+    ops.push({id:id,arr:arr});
+  });
+  var chunks=[];for(var i=0;i<ops.length;i+=400)chunks.push(ops.slice(i,i+400));
+  return chunks.reduce(function(p,chunk){
+    return p.then(function(){var b=DB.batch();chunk.forEach(function(o){b.update(DB.collection("questions").doc(o.id),{usedMT:o.arr,upd:now});});return b.commit();});
+  },Promise.resolve()).then(function(){return Promise.all([syncQuestionCache(),bumpQMeta(now,false)]);});
+}
+function releaseAllMT(mtId){var mt=MT_LIST.concat(MT_TRASH).filter(function(x){return x.id===mtId;})[0];if(!mt||!confirm("মডেল টেস্ট '"+mt.title+"'-এর সব প্রশ্ন কি নতুন মডেল টেস্টের জন্য উন্মুক্ত (Release) করবেন?"))return;releaseMTQuestions(mtId).then(function(){alert("সব প্রশ্ন রিলিজ করা হয়েছে।");render();}).catch(function(err){alert("সমস্যা: "+err.message);});}
 function toggleOneQRelease(mtId,qid,lock){var cur=BY[qid];if(!cur)return;var now=nextUpd(),arr=(cur.usedMT||[]).filter(function(x){return x!==mtId;});if(lock)arr.push(mtId);cur.usedMT=arr;if(RAW[qid])RAW[qid].usedMT=arr;DB.collection("questions").doc(qid).update({usedMT:arr,upd:now}).then(function(){syncQuestionCache();bumpQMeta(now,false);render();}).catch(function(err){alert("সমস্যা: "+err.message);});}
-function deleteModelTest(mtId){
-  if(!confirm("এই মডেল টেস্টটি মুছে ফেলবেন? (এর প্রশ্নগুলোও রিলিজ হয়ে যাবে)"))return;
+function trashModelTest(mtId){
+  var mt=MT_LIST.filter(function(x){return x.id===mtId;})[0];if(!mt||V.mtBusy)return;
+  if(!confirm("এই মডেল টেস্টটি ('"+mt.title+"') ৭ দিনের জন্য ট্র্যাশে পাঠাবেন?\r\nসব ছাত্রের প্রোফাইল থেকে এর রেকর্ড সাথে সাথে ক্লিন হবে এবং প্রোগ্রেস রিক্যালকুলেট হবে।"))return;
+  V.mtBusy=true;render();
+  var now=Date.now(),exId="ex_"+mtId;
   releaseMTQuestions(mtId).then(function(){
+    return DB.collection("modelTests").doc(mtId).update({deletedAt:now,expireAt:now+TRASH_MS,prevStatus:mt.status||"active",status:"trashed"});
+  }).then(function(){
+    return DB.collection("users").get();
+  }).then(function(us){
+    var jobs=[];
+    us.forEach(function(uDoc){
+      var uid=uDoc.id,uData=uDoc.data()||{},uRef=DB.collection("users").doc(uid);
+      jobs.push(uRef.collection("attempts").doc(exId).get().then(function(attSn){
+        var inner=[];
+        if(attSn.exists){
+          inner.push(uRef.collection("attempts").doc(exId).update({mtTrashedAt:now}).then(function(){return syncUserProgAfterAttChange(uid);}));
+        }else{
+          var st=normalize(uData.state),hasRun=st.exams.some(function(x){return x.id===exId;})||(st.runMap&&st.runMap[exId]);
+          if(hasRun){
+            var delV=firebase.firestore.FieldValue.delete();
+            inner.push(uRef.update({"state.exams":runningExamsOnly(st.exams).filter(function(x){return x.id!==exId;}),["state.runMap."+exId]:delV,updated:Date.now()}).catch(function(){}));
+            inner.push(uRef.collection("drafts").doc(exId).delete().catch(function(){}));
+          }
+        }
+        inner.push(DB.collection("modelTests").doc(mtId).collection("scores").doc(uid).delete().catch(function(){}));
+        inner.push(DB.collection("mtRestoreRequests").doc(uid+"_"+mtId).delete().catch(function(){}));
+        return Promise.all(inner);
+      }).catch(function(){}));
+    });
+    return Promise.all(jobs);
+  }).then(function(){
+    V.mtBusy=false;V.admMTView=null;
+    V.mtAtt.loaded=false;V.mtAttended={};
+    if(V.uatt.uid){V.uatt.mtLoaded=false;V.uatt.loaded=false;V.uatt.trashLoaded=false;}
+    alert("মডেল টেস্টটি ৭ দিনের জন্য ট্র্যাশে পাঠানো হয়েছে এবং সব ছাত্রের প্রোফাইল আপডেট করা হয়েছে।");
+    render();
+  }).catch(function(err){V.mtBusy=false;alert("সমস্যা: "+err.message);render();});
+}
+function restoreModelTest(mtId){
+  var mt=MT_TRASH.filter(function(x){return x.id===mtId;})[0];if(!mt||V.mtBusy)return;
+  if(!confirm("এই মডেল টেস্টটি ('"+mt.title+"') ট্র্যাশ থেকে ফিরিয়ে আনবেন?\r\nযেসব ছাত্র আগে এটি দিয়েছিল, তাদের উত্তরপত্র ও প্রোগ্রেস আবার ফিরে আসবে।"))return;
+  V.mtBusy=true;render();
+  var exId="ex_"+mtId,delV=firebase.firestore.FieldValue.delete();
+  lockMTQuestions(mt).then(function(){
+    return DB.collection("modelTests").doc(mtId).update({deletedAt:delV,expireAt:delV,prevStatus:delV,status:mt.prevStatus||"active"});
+  }).then(function(){
+    return DB.collection("users").get();
+  }).then(function(us){
+    var jobs=[];
+    us.forEach(function(uDoc){
+      var uid=uDoc.id,em=(uDoc.data()||{}).email||"",uRef=DB.collection("users").doc(uid);
+      jobs.push(uRef.collection("attempts").doc(exId).get().then(function(attSn){
+        if(!attSn.exists)return;
+        var ex=attSn.data()||{};
+        if(!ex.mtTrashedAt)return;
+        var nr=computeResultStats(ex);
+        return uRef.collection("attempts").doc(exId).update({mtTrashedAt:delV,r:nr}).then(function(){
+          if(!ex.deletedAt){
+            return DB.collection("modelTests").doc(mtId).collection("scores").doc(uid).set({uid:uid,email:em,c:nr.c,w:nr.w,sk:nr.sk,sc:nr.sc,finishedAt:ex.finishedAt||ex.at});
+          }
+        }).then(function(){return syncUserProgAfterAttChange(uid);});
+      }).catch(function(){}));
+    });
+    return Promise.all(jobs);
+  }).then(function(){
+    V.mtBusy=false;V.mtAtt.loaded=false;V.mtAttended={};
+    if(V.uatt.uid){V.uatt.mtLoaded=false;V.uatt.loaded=false;V.uatt.trashLoaded=false;}
+    alert("মডেল টেস্টটি সফলভাবে রিস্টোর করা হয়েছে এবং ছাত্রদের প্রোগ্রেস ফিরে এসেছে!");
+    render();
+  }).catch(function(err){V.mtBusy=false;alert("সমস্যা: "+err.message);render();});
+}
+function purgeModelTest(mtId,silent){
+  var mt=MT_LIST.concat(MT_TRASH).filter(function(x){return x.id===mtId;})[0];
+  if(!silent&&!confirm("⚠️ সতর্কতা: এই মডেল টেস্টটি স্থায়ীভাবে মুছলে আর ফিরিয়ে আনা যাবে না এবং ছাত্রদের সংরক্ষিত উত্তরপত্রও চিরতরে মুছে যাবে!\r\nএগিয়ে যাবেন?"))return Promise.resolve();
+  if(!silent){V.mtBusy=true;render();}
+  var exId="ex_"+mtId;
+  return releaseMTQuestions(mtId).then(function(){
     return DB.collection("modelTests").doc(mtId).collection("scores").get().then(function(snap){
       var docs=snap.docs,chunks=[];for(var i=0;i<docs.length;i+=400)chunks.push(docs.slice(i,i+400));
       return chunks.reduce(function(p,chunk){return p.then(function(){var b=DB.batch();chunk.forEach(function(d){b.delete(d.ref);});return b.commit();});},Promise.resolve());
     }).catch(function(){});
-  }).then(function(){return DB.collection("modelTests").doc(mtId).delete();}).then(function(){MT_LIST=MT_LIST.filter(function(x){return x.id!==mtId;});V.admMTView=null;render();}).catch(function(err){alert("সমস্যা: "+err.message);});
+  }).then(function(){
+    return DB.collection("users").get().then(function(us){
+      var jobs=[];
+      us.forEach(function(uDoc){
+        var uid=uDoc.id,uData=uDoc.data()||{},uRef=DB.collection("users").doc(uid);
+        jobs.push(uRef.collection("attempts").doc(exId).get().then(function(attSn){
+          var inner=[
+            uRef.collection("drafts").doc(exId).delete().catch(function(){}),
+            DB.collection("mtRestoreRequests").doc(uid+"_"+mtId).delete().catch(function(){})
+          ];
+          var st=normalize(uData.state),hasRun=st.exams.some(function(x){return x.id===exId;})||(st.runMap&&st.runMap[exId]);
+          if(hasRun){
+            var delV=firebase.firestore.FieldValue.delete();
+            inner.push(uRef.update({"state.exams":runningExamsOnly(st.exams).filter(function(x){return x.id!==exId;}),["state.runMap."+exId]:delV,updated:Date.now()}).catch(function(){}));
+          }
+          if(attSn.exists){
+            var wasActive=!attSn.data().deletedAt&&!attSn.data().mtTrashedAt;
+            inner.push(uRef.collection("attempts").doc(exId).delete().then(function(){if(wasActive)return syncUserProgAfterAttChange(uid);}));
+          }
+          return Promise.all(inner);
+        }).catch(function(){}));
+      });
+      return Promise.all(jobs);
+    }).catch(function(){});
+  }).then(function(){return DB.collection("modelTests").doc(mtId).delete();}).then(function(){
+    MT_LIST=MT_LIST.filter(function(x){return x.id!==mtId;});MT_TRASH=MT_TRASH.filter(function(x){return x.id!==mtId;});
+    V.mtBusy=false;V.admMTView=null;
+    if(!silent){alert("মডেল টেস্টটি স্থায়ীভাবে মুছে ফেলা হয়েছে।");render();}
+  }).catch(function(err){V.mtBusy=false;if(!silent){alert("সমস্যা: "+err.message);render();}});
 }
 function showMTLeaderboard(mtId){
   navPush(function(){V.screen="mtlb";V.mtLBId=mtId;V.mtLBLoading=true;});
-  var mt=MT_LIST.filter(function(x){return x.id===mtId;})[0],scRef=DB.collection("modelTests").doc(mtId).collection("scores");
+  var mt=MT_LIST.concat(MT_TRASH).filter(function(x){return x.id===mtId;})[0],scRef=DB.collection("modelTests").doc(mtId).collection("scores");
   scRef.orderBy("sc","desc").get().then(function(snap){
     var list=[];snap.forEach(function(d){list.push(d.data());});
     if(ADMIN&&mt&&(QMETA.scoreVer||0)>(mt.scoreVer||0)&&list.length&&Q.length){
       return Promise.all(list.map(function(sc){
         return DB.collection("users").doc(sc.uid).collection("attempts").doc("ex_"+mtId).get().then(function(attSn){
           if(!attSn.exists)return sc;
-          var ex=attSn.data();if(!ex||ex.deletedAt)return null;
+          var ex=attSn.data();if(!ex||ex.deletedAt||ex.mtTrashedAt)return null;
           var nr=computeResultStats(ex),updSc={uid:sc.uid,email:sc.email||"",c:nr.c,w:nr.w,sk:nr.sk,sc:nr.sc,finishedAt:sc.finishedAt||ex.finishedAt||ex.at};
           if(!sameRes(ex.r,nr)){
             DB.collection("users").doc(sc.uid).collection("attempts").doc(ex.id).update({r:nr}).catch(function(){});
@@ -3269,7 +3627,7 @@ function showMTLeaderboard(mtId){
     .catch(function(err){V.mtLBLoading=false;alert(err.message);render();});
 }
 function mtLeaderboardView(){
-  var mt=MT_LIST.filter(function(x){return x.id===V.mtLBId;})[0],h='<button class="btn alt" data-act="mtlb-back" style="margin:0 0 10px">← ফিরে যান</button><h1>মেরিট লিস্ট: '+esc(mt?mt.title:"মডেল টেস্ট")+'</h1>';
+  var mt=MT_LIST.concat(MT_TRASH).filter(function(x){return x.id===V.mtLBId;})[0],h='<button class="btn alt" data-act="mtlb-back" style="margin:0 0 10px">← ফিরে যান</button><h1>মেরিট লিস্ট: '+esc(mt?mt.title:"মডেল টেস্ট")+'</h1>';
   if(V.mtLBLoading)return h+'<p class="meta">লোড হচ্ছে…</p>';
   var list=V.mtLBScores||[];if(!list.length)return h+'<div class="panel meta">এখনো কেউ অংশগ্রহণ করেনি।</div>';
   h+='<table><tr><th>র‍্যাঙ্ক</th><th>শিক্ষার্থী</th><th>নম্বর</th><th>সঠিক/ভুল</th></tr>';
@@ -3278,22 +3636,14 @@ function mtLeaderboardView(){
 }
 function topicTree(){
   var totNotif=(V.pendingCnt||0)+(V.mtRestCnt||0);
-  var h='<h1>ড্যাশবোর্ড</h1><p class="meta">মোট '+bn(Q.length)+'টি প্রশ্ন (ডেটাবেসে '+bn(dbCount())+'টি)।</p>';
+  var h='<h1>ড্যাশবোর্ড</h1><p class="meta">মোট '+bn(Q.length)+'টি প্রশ্ন (ডেটাবেসে '+bn(dbCount())+'টি) · '+bn(masterTopics().length)+'টি টপিক।</p>';
   h+='<div class="panel"><button class="btn" data-act="adm-mt" style="margin-top:0">🏆 লাইভ মডেল টেস্ট ম্যানেজমেন্ট</button><button class="btn alt" data-act="adm-topics">📚 টপিক লিস্ট ম্যানেজার</button><button class="btn alt" data-act="adm-reqs">অনুরোধ ও রিস্টোর (<span id="adm-notif-cnt">'+bn(totNotif)+'</span>)</button><button class="btn alt" data-act="usagelog-open">📋 ব্যবহার লগ</button><button class="btn alt" data-act="hist-open">📁 ইমপোর্ট ইতিহাস ও ট্র্যাশ</button><button class="btn alt" id="adm-undo">↶ আনডু</button><button class="btn alt" id="adm-redo">↷ আবার করুন</button><button class="btn alt" id="adm-new">+ নতুন প্রশ্ন যোগ করুন</button></div>';
   h+='<div class="panel"><div class="row" style="margin-bottom:4px"><label><b>সব টপিক থেকে প্রশ্ন খুঁজুন</b></label></div><input type="text" id="adm-all-q" placeholder="প্রশ্ন, অপশন, প্রতিষ্ঠান বা টপিক লিখুন…" value="'+esc(V.admAllQ||"")+'"></div><div id="adm-all-res"></div>';
-  var T=groupTree(Q);
-  Object.keys(T).forEach(function(s){
-    h+='<h2>'+esc(s)+'</h2>';
-    Object.keys(T[s]).forEach(function(g){
-      var gTot=0;Object.keys(T[s][g]).forEach(function(t){gTot+=T[s][g][t].length;});if(g!==s)h+='<div style="font-weight:600;color:var(--muted);margin:8px 0 4px">'+esc(g)+' ('+bn(gTot)+'টি)</div>';
-      Object.keys(T[s][g]).forEach(function(t){var qs=T[s][g][t],b=batchInfo(qs);h+='<button class="card" data-act="topic" data-key="'+esc(s+"||"+t)+'" style="display:block;width:100%;text-align:left;font:inherit;color:var(--ink);cursor:pointer;margin-bottom:8px"><b>'+esc(tlabel(t))+'</b> <span class="meta">'+bn(qs.length)+'টি</span>'+(b.last?'<div class="meta">সর্বশেষ ইমপোর্ট: '+bn(b.n)+'টি ('+fmtDay(b.last)+')</div>':'')+'</button>';});
-    });
-  });
   return h+importPanel();
 }
 function topicView(){
   var parts=V.adm.key.split("||"),s=parts[0],t=parts[1],L=optL(),qs=Q.filter(function(x){return x.s===s&&x.t===t;}),unv=qs.filter(function(x){return !!x.v;}).length,b=batchInfo(qs),sort=V.adm.sort||"new",txt=(V.adm.text||"").trim().toLowerCase();
-  var h='<button class="btn alt" data-act="back" style="margin:0 0 10px">← সব টপিক</button><h1>'+esc(s)+' – '+esc(tlabel(t))+'</h1><p class="meta">মোট '+bn(qs.length)+'টি'+(unv?' · যাচাই বাকি '+bn(unv)+'টি':' · সব যাচাইকৃত')+(b.last?' · সর্বশেষ ইমপোর্ট: '+bn(b.n)+'টি ('+fmtDay(b.last)+')':'')+'</p>';
+  var h='<button class="btn alt" data-act="back" style="margin:0 0 10px">← ফিরে যান</button><h1>'+esc(s)+' – '+esc(tlabel(t))+'</h1><p class="meta">মোট '+bn(qs.length)+'টি'+(unv?' · যাচাই বাকি '+bn(unv)+'টি':' · সব যাচাইকৃত')+(b.last?' · সর্বশেষ ইমপোর্ট: '+bn(b.n)+'টি ('+fmtDay(b.last)+')':'')+'</p>';
   h+='<div class="btn-row" style="margin-bottom:12px"><button class="btn alt sm" data-act="lock-all" data-v="1">🔒 সব তালা লাগান</button><button class="btn alt sm" data-act="lock-all" data-v="0">🔓 সব তালা খুলুন</button><button class="btn alt sm" data-act="lock-sel" data-v="1">🔒 নির্বাচিতে তালা</button><button class="btn alt sm" data-act="lock-sel" data-v="0">🔓 নির্বাচিতে খোলা</button></div>';
   h+='<div class="btn-row" style="margin-bottom:12px"><button class="btn alt sm" data-act="topic-verify"'+(unv?'':' disabled')+'>✓ সব যাচাইকৃত মার্ক করুন</button><button class="btn alt sm" data-act="topic-rename">✎ টপিক রিনেম করুন</button></div>';
   h+='<div class="panel"><div class="row"><label>সাজানো</label><select data-admsort="1"><option value="new"'+(sort==="new"?" selected":"")+'>নতুন আগে</option><option value="old"'+(sort==="old"?" selected":"")+'>পুরনো আগে</option><option value="ord"'+(sort==="ord"?" selected":"")+'>মূল ক্রম</option></select></div><div class="row"><label>খুঁজুন</label><input type="text" data-admtext="1" value="'+esc(V.adm.text||"")+'"></div></div>';
@@ -3307,14 +3657,24 @@ function topicView(){
   return h;
 }
 
-/* ===== ১৪. ব্যবহারকারী মনিটরিং, ছাত্রের ট্র্যাশ ও পূর্ণ ব্যাকআপ ===== */
+/* ===== ১৪. ব্যবহারকারী মনিটরিং, ছাত্রের পূর্ণাঙ্গ প্রোগ্রেস, ট্র্যাশ ও পূর্ণ ব্যাকআপ ===== */
 function isLive(u){var d=u.data||{};return d.online!==false&&d.lastActive&&(Date.now()-d.lastActive)<120000;}
 function stopUsersWatch(){if(usrUnsub){usrUnsub();usrUnsub=null;}}
 function watchUsers(){
   if(usrUnsub||!DB)return;V.usrLoading=true;
   usrUnsub=DB.collection("users").onSnapshot(function(snap){
+    var prevU=(V.usrSel&&V.usrList)?V.usrList.filter(function(x){return x.uid===V.usrSel;})[0]:null;
     V.usrList=[];snap.forEach(function(d){V.usrList.push({uid:d.id,data:d.data()||{}});});V.usrLoading=false;V.usrErr="";
-    if(V.tab==="users"&&!V.usrSel&&!V.screen&&!V.edit)renderUserList();else if(V.tab==="users"&&!V.edit)safeRender();
+    if(V.tab==="users"&&!V.usrSel&&!V.screen&&!V.edit){
+      if(document.getElementById("usr-list-res"))renderUserList();
+      else render();
+    }else if(V.tab==="users"&&V.usrSel&&!V.edit){
+      var newU=V.usrList.filter(function(x){return x.uid===V.usrSel;})[0];
+      var liveBadge=document.getElementById("usr-live-badge");
+      if(liveBadge&&newU){liveBadge.innerHTML=isLive(newU)?'<span class="live-badge"><i class="live-dot"></i> লাইভ</span>':'';}
+      var sameState=prevU&&newU&&JSON.stringify(prevU.data.state)===JSON.stringify(newU.data.state)&&(prevU.data.lastScoreSync||0)===(newU.data.lastScoreSync||0);
+      if(!sameState)safeRender();
+    }
   },function(err){V.usrLoading=false;V.usrErr="লোড হয়নি: "+err.message;render();});
 }
 function stOf(u){var st=normalize(u.data.state),del=(u.data.adminDeleted||[]).concat(u.data.userDeleted||[]);if(del.length)st.exams=st.exams.filter(function(x){return del.indexOf(x.id)<0;});return st;}
@@ -3425,7 +3785,9 @@ function usrDetail(){
   if(V.usrTrashOpen)return usrTrashView();
   var u=(V.usrList||[]).filter(function(x){return x.uid===V.usrSel;})[0];
   if(!u)return '<p class="meta">ব্যবহারকারী পাওয়া যায়নি।</p><button class="btn alt" data-act="usrback">ফিরে যান</button>';
-  if(V.uatt.uid!==u.uid&&!V.uatt.loading)loadUserAttempts(u.uid,true);
+  if(V.uatt.uid!==u.uid){V.uatt=freshUserAtt();V.uatt.uid=u.uid;}
+  if(!V.uatt.loaded&&!V.uatt.loading)loadUserAttempts(u.uid,true);
+  if(!V.uatt.mtLoaded&&!V.uatt.mtLoading)loadUserMTAttempts(u.uid);
   if((QMETA.scoreVer||0)>(u.data.lastScoreSync||0)&&!V.uatt.syncing&&Q.length){
     V.uatt.syncing=true;
     recomputeUserProgressByUid(u.uid,QMETA.scoreVer).then(function(res){
@@ -3433,40 +3795,39 @@ function usrDetail(){
       if(res&&u){
         u.data.state=Object.assign({},u.data.state||{},res.prog);
         u.data.lastScoreSync=res.scoreVer;
-        if(V.uatt.uid===u.uid){V.uatt.items=res.active.sort(function(a,b){return (b.finishedAt||b.at||0)-(a.finishedAt||a.at||0);});V.uatt.hasMore=false;}
+        if(V.uatt.uid===u.uid){
+          V.uatt.items=res.active.filter(function(x){return !x.mtId;}).sort(function(a,b){return (b.finishedAt||b.at||0)-(a.finishedAt||a.at||0);});
+          V.uatt.mtItems=res.active.filter(function(x){return !!x.mtId;}).sort(function(a,b){return (b.finishedAt||b.at||0)-(a.finishedAt||a.at||0);});
+          V.uatt.mtLoaded=true;V.uatt.hasMore=false;
+        }
         safeRender();
       }
     }).catch(function(){V.uatt.syncing=false;});
   }
-  var st=stOf(u),live=isLive(u),tot=0,right=0;
-  Object.keys(st.st).forEach(function(id){var s=st.st[id];if(s){tot+=s[0]+s[1];right+=s[0];}});
-  var acc=tot?Math.round(right/tot*100):0,wrongAll=Object.keys(st.wrong).filter(function(id){return BY[id];}).map(function(id){return BY[id];}),seen=Object.keys(st.seen).filter(function(id){return BY[id];}).length;
-  var h='<button class="btn alt" data-act="usrback" style="margin:0 0 10px">← সব ব্যবহারকারী</button><h1 style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">'+esc(userName(u))+(live?' <span class="live-badge"><i class="live-dot"></i> লাইভ</span>':'')+'</h1>';
-  h+='<div class="panel"><div class="total">'+bn(seen)+' / '+bn(Q.length)+'</div><div class="meta">প্রশ্ন দেওয়া হয়েছে · মোট নির্ভুলতা '+bn(acc)+'% · বর্তমানে ভুল '+bn(wrongAll.length)+'টি</div></div>';
-  h+='<button class="card" data-act="uwrongopen" style="display:block;width:100%;text-align:left;font:inherit;color:var(--ink);cursor:pointer"><b>বর্তমান ভুল প্রশ্ন</b> ('+bn(wrongAll.length)+'টি)<div class="meta">ক্লিক করে ভুল প্রশ্ন দেখুন →</div></button>';
-  h+='<button class="card" data-act="utrash-open" style="display:block;width:100%;text-align:left;font:inherit;color:var(--ink);cursor:pointer"><b>🗑️ ছাত্রের ট্র্যাশ (৭ দিন)</b><div class="meta">ডিলিট করা পরীক্ষা ও মডেল টেস্ট দেখুন বা ফিরিয়ে আনুন →</div></button>';
-  h+='<h2>পরীক্ষার ইতিহাস</h2>';
-  if(V.uatt.err)h+='<div class="panel" style="color:var(--bad)">লোড হয়নি: '+esc(V.uatt.err)+'</div>';
-  var list=V.uatt.items||[];
-  if(V.uatt.loading&&!list.length)h+='<p class="meta">লোড হচ্ছে…</p>';
-  else if(!list.length)h+='<div class="panel meta">এখনো কোনো পরীক্ষা শেষ হয়নি।</div>';
-  list.forEach(function(x){
-    var ok=x.ids.filter(function(id){return BY[id];}),c=0,w=0,exNeg=x.neg!=null?x.neg:NEG;
-    ok.forEach(function(id){var a=(x.a||{})[id];if(a===undefined)return;a===BY[id].a?c++:w++;});
-    h+='<div class="card"><b>'+esc(x.name)+'</b>'+(x.mtId?' <span class="off-badge">মডেল টেস্ট</span>':'')+(x.favRev?' <span class="off-badge">Rev '+bn(x.favRev)+'</span>':'')+'<div class="meta">'+fmt(x.finishedAt||x.at)+' · সঠিক '+bn(c)+', ভুল '+bn(w)+', নম্বর '+bn((c-w*exNeg).toFixed(2))+'/'+bn(ok.length)+'</div><button class="btn alt" data-act="uexam" data-exid="'+x.id+'" style="margin:0 0 6px">ফলাফল ও প্রশ্ন দেখুন</button><button class="btn alt" data-act="uexdel" data-exid="'+x.id+'" style="margin:0;color:var(--bad)">🗑️ ট্র্যাশে পাঠান</button></div>';
-  });
-  if(V.uatt.hasMore)h+='<button class="btn alt" data-act="uattmore"'+(V.uatt.loading?' disabled':'')+'>'+(V.uatt.loading?'লোড হচ্ছে…':'আরও দেখুন')+'</button>';
-  return h;
+  var st=stOf(u),live=isLive(u),pTab=V.usrProgTab||"overall";
+  var h='<button class="btn alt" data-act="usrback" style="margin:0 0 10px">← সব ব্যবহারকারী</button><h1 style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">'+esc(userName(u))+'<span id="usr-live-badge">'+(live?'<span class="live-badge"><i class="live-dot"></i> লাইভ</span>':'')+'</span></h1>';
+  h+='<div class="chips" style="margin-top:0"><button class="chip" data-act="uprogtab" data-upt="overall" aria-pressed="'+(pTab==="overall")+'">📊 সামগ্রিক অগ্রগতি</button><button class="chip" data-act="uprogtab" data-upt="mt" aria-pressed="'+(pTab==="mt")+'">🏆 মডেল টেস্ট অগ্রগতি</button></div>';
+  if(pTab==="mt"){
+    return h+renderMTProgressBody({mtItems:V.uatt.mtItems,loading:V.uatt.mtLoading,err:V.uatt.err,isAdmin:true});
+  }
+  return h+renderOverallProgressBody({seenMap:st.seen,wrongMap:st.wrong,stMap:st.st,regItems:V.uatt.items,hasMore:V.uatt.hasMore,loading:V.uatt.loading,err:V.uatt.err,isAdmin:true,uid:u.uid});
 }
 function usrWrongView(){
   var u=(V.usrList||[]).filter(function(x){return x.uid===V.usrSel;})[0];if(!u)return '<p class="meta">ব্যবহারকারী পাওয়া যায়নি।</p>';
   if(V.uatt.uid!==u.uid&&!V.uatt.loading)loadUserAttempts(u.uid,true);
+  if(!V.uatt.mtLoaded&&!V.uatt.mtLoading)loadUserMTAttempts(u.uid);
   var st=stOf(u),wr=Object.keys(st.wrong).filter(function(id){return BY[id];}).map(function(id){return BY[id];});
-  return '<button class="btn alt" data-act="uwrongback" style="margin:0 0 10px">← ফিরে যান</button><h1>'+esc(userName(u))+'</h1><h2>বর্তমান ভুল প্রশ্ন ('+bn(wr.length)+'টি)</h2><p class="meta">সঠিক উত্তর দিলে এখান থেকে সরে যাবে।</p>'+renderWrongListUI(wr,V.uatt.items,true);
+  return '<button class="btn alt" data-act="uwrongback" style="margin:0 0 10px">← ফিরে যান</button><h1>'+esc(userName(u))+'</h1><h2>বর্তমান ভুল প্রশ্ন ('+bn(wr.length)+'টি)</h2><p class="meta">সঠিক উত্তর দিলে এখান থেকে সরে যাবে।</p>'+renderWrongListUI(wr,(V.uatt.items||[]).concat(V.uatt.mtItems||[]),true);
+}
+function usrMTWrongView(){
+  var u=(V.usrList||[]).filter(function(x){return x.uid===V.usrSel;})[0];if(!u)return '<p class="meta">ব্যবহারকারী পাওয়া যায়নি।</p>';
+  if(V.uatt.uid!==u.uid&&!V.uatt.mtLoading)loadUserMTAttempts(u.uid);
+  var mtP=computeMTProgress(V.uatt.mtItems);
+  return '<button class="btn alt" data-act="uwrongback" style="margin:0 0 10px">← ফিরে যান</button><h1>'+esc(userName(u))+'</h1><h2>🏆 মডেল টেস্টের ভুল প্রশ্ন ('+bn(mtP.wrongList.length)+'টি)</h2><p class="meta">শুধু মডেল টেস্টগুলোতে সর্বশেষ ভুল থাকা প্রশ্নসমূহ।</p>'+renderWrongListUI(mtP.wrongList,mtP.items,true);
 }
 function usrExamView(){
   var u=(V.usrList||[]).filter(function(x){return x.uid===V.usrSel;})[0],st=u?stOf(u):null;
-  var x=(V.uatt.items||[]).filter(function(e){return e.id===V.usrExam;})[0]||(st?st.exams.filter(function(e){return e.id===V.usrExam;})[0]:null);
+  var x=(V.uatt.items||[]).filter(function(e){return e.id===V.usrExam;})[0]||(V.uatt.mtItems||[]).filter(function(e){return e.id===V.usrExam;})[0]||(st?st.exams.filter(function(e){return e.id===V.usrExam;})[0]:null);
   if(!x||!st)return '<button class="btn alt" data-act="ubackexam">← ফিরে যান</button><p class="meta">পরীক্ষা পাওয়া যায়নি।</p>';
   var f=V.usrFilter||"wrong",ids=(x.ids||[]).filter(function(id){return !!BY[id];}),exNeg=x.neg!=null?x.neg:NEG;
   var cats={all:ids,right:[],wrong:[],skip:[]},sjL=[],sjM={};
@@ -3496,7 +3857,13 @@ var TR_PAIRS=[
   ["পাঠানো প্রস্তাবগুলোর অবস্থা (Approved / Rejected) দেখুন →","View status of your sent requests (Approved / Rejected) →"],
   ["অংশ নেওয়া সব মডেল টেস্টের ইতিহাস, ফলাফল ও মেরিট লিস্ট দেখুন →","View history, results and merit lists of all model tests →"],
   ["মুছে ফেলা পরীক্ষা ও মডেল টেস্ট এখান থেকে ফিরিয়ে আনুন →","Restore deleted exams and model tests from here →"],
+  ["মুছে ফেলা পরীক্ষা ও মডেল টেস্ট দেখুন বা ফিরিয়ে আনুন →","View or restore deleted exams and model tests →"],
+  ["ছাত্রের ডিলিট করা পরীক্ষা ও মডেল টেস্ট দেখুন বা রিস্টোর করুন →","View or restore student's deleted exams and model tests →"],
   ["মুছে ফেলা পরীক্ষা ও মডেল টেস্ট এখানে ৭ দিন জমা থাকবে। ৭ দিন পর স্থায়ীভাবে মুছে যাবে।","Deleted exams & model tests stay here for 7 days, then get permanently removed."],
+  ["টপিক বাছাই করলে বিষয় বণ্টন, নতুন প্রশ্ন ও কঠিনতার অনুপাত দেখাবে।","Select topics to see subject split, new questions & difficulty ratio."],
+  ["শুধু মডেল টেস্টগুলোতে সর্বশেষ ভুল থাকা প্রশ্নসমূহ।","Questions currently wrong across your Model Tests."],
+  ["শুধু মডেল টেস্টগুলোতে করা ভুল প্রশ্ন দেখুন →","View questions wrong in Model Tests →"],
+  ["ক্লিক করে টপিক অনুযায়ী ভুল প্রশ্ন দেখুন →","Tap to view wrong questions by topic →"],
   ["আপনার উত্তর ও বাকি সময়","Your answers and remaining time"],
   ["নিরাপদে সেভ করা হয়েছে। কাজ শেষে আবার শুরু করতে পারবেন।","have been safely saved. You can resume when ready."],
   ["প্রশ্ন, অপশন, প্রতিষ্ঠান বা ব্যাখ্যায় ভুল থাকলে ঠিক করে অ্যাডমিনের কাছে পাঠান।","Fix mistakes in question, options, institution, or explanation and send to admin."],
@@ -3514,9 +3881,25 @@ var TR_PAIRS=[
   ["রিভিশন মোড (পুনরাবৃত্তি ছাড়া)","Revision mode (no repeats)"],
   ["রিভিশন নির্বাচন","Select Revision"],
   ["এখনো পরীক্ষা দেওয়া হয়নি","Not attempted yet"],
+  ["এখনো কোনো মডেল টেস্টে অংশগ্রহণ করা হয়নি।","No Model Tests attempted yet."],
+  ["এখনো কোনো টপিকে পরীক্ষা দেওয়া হয়নি।","No topics attempted yet."],
   ["সব রিভিশন:","All revisions:"],
   ["নির্ভুলতা:","Accuracy:"],
+  ["মডেল টেস্ট নির্ভুলতা:","Model Test Accuracy:"],
   ["দুর্বল টপিক (প্র্যাকটিস করুন)","Weak Topics (Practice Now)"],
+  ["🏆 মডেল টেস্টে দুর্বল টপিক (< ৭৫%)","🏆 Weak Topics in Model Tests (< 75%)"],
+  ["⚠️ দুর্বল টপিক (< ৭৫%)","⚠️ Weak Topics (< 75%)"],
+  ["⚙️ আরও সেটিংস (Advanced Settings)","⚙️ Advanced Settings"],
+  ["📊 সামগ্রিক অগ্রগতি","📊 Overall Progress"],
+  ["🏆 মডেল টেস্ট অগ্রগতি","🏆 Model Test Progress"],
+  ["🏆 মডেল টেস্টের ভুল প্রশ্ন","🏆 Model Test Wrong Questions"],
+  ["৭ দিনের ট্র্যাশ (Trash)","7-Day Trash"],
+  ["টেস্ট-ভিত্তিক উন্নতি ও ইতিহাস","Test-wise Progress & History"],
+  ["বিষয়ভিত্তিক মডেল টেস্ট অগ্রগতি","Subject-wise Model Test Progress"],
+  ["বিষয় ও টপিকভিত্তিক অগ্রগতি","Progress by Subject & Topic"],
+  ["মোট প্রাপ্ত নম্বর:","Total Score:"],
+  ["গড় স্কোর","Avg Score"],
+  ["মডেল টেস্টের তথ্য লোড হচ্ছে…","Loading Model Test data…"],
   ["পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)","Password (min 6 characters)"],
   ["পরীক্ষায় প্রশ্নের সাথে টপিক দেখাবে","Show topic with questions in exam"],
   ["টাইমার (প্রতি প্রশ্নে ৩০ সেকেন্ড)","Timer (30s per question)"],
@@ -3580,6 +3963,8 @@ var TR_PAIRS=[
   ["বিষয়ভিত্তিক অগ্রগতি","Progress by topic"],
   ["বিষয়ভিত্তিক ফলাফল","Subject-wise result"],
   ["ফলাফল ও প্রশ্ন দেখুন","View Result & Questions"],
+  ["ফলাফল ও প্রশ্ন","Result & Questions"],
+  ["মেরিট লিস্ট","Merit List"],
   ["প্র্যাকটিস করুন","Practice"],
   ["পরীক্ষা শুরু করুন","Start exam"],
   ["প্রশ্ন দেওয়া হয়েছে","questions attempted"],
@@ -3657,6 +4042,10 @@ var TR_PAIRS=[
   ["লগ আউট","Log out"],
   ["নির্ভুল","Accuracy"],
   ["প্রশ্ন","Question"],
+  ["বণ্টন","Split"],
+  ["নতুন:","New:"],
+  ["কঠিনতা:","Difficulty:"],
+  ["উত্তরসহ","With Answers"],
   ["সাজানো","Sort"],
   ["খুঁজুন","Search"],
   ["মুছুন","Delete"],
@@ -3735,7 +4124,9 @@ function render(){
   else if(s==="reqedit")html=reqEditForm();
   else if(s==="myreqs")html=myReqsView();
   else if(s==="mtlb")html=mtLeaderboardView();
+  else if(s==="umtwrong")html=usrMTWrongView();
   else if(s==="uwrong")html=usrWrongView();
+  else if(s==="mtwrong")html=mtWrongView();
   else if(s==="wrong")html=wrongView();
   else if(s==="exam")html=exam();
   else if(s==="result")html=result();
@@ -3755,7 +4146,28 @@ function render(){
   if(V.edit&&ADMIN)checkAdminDup();
   if(V.tab==="admin"&&ADMIN&&V.admReqs&&!V.reqRev&&V.reqTab==="history"&&!V.reqHist.loaded&&!V.reqHist.loading)loadReqHist(true);
   nav();trDom(document.getElementById("nav"));
-  var curV=V.admPickKey?("pick:"+V.admPickKey):(V.admMTCreate&&V.tab==="admin"?"mtform":(V.admLog&&V.tab==="admin"?"ulog":(V.admTopics&&V.tab==="admin"?"topics":(V.admHist&&V.tab==="admin"?"hist":""))));
+
+  var curV="";
+  if(V.edit&&ADMIN)curV="edit:"+V.edit;
+  else if(s)curV="scr:"+s+":"+(V.ex?V.ex.id:"")+":"+(V.usrSel||"")+":"+(V.usrExam||"")+":"+(V.mtLBId||"");
+  else if(V.tab==="users"&&ADMIN){
+    if(V.usrExam)curV="u:exam:"+V.usrSel+":"+V.usrExam;
+    else if(V.usrTrashOpen)curV="u:trash:"+V.usrSel;
+    else if(V.usrSel)curV="u:det:"+V.usrSel+":"+(V.usrProgTab||"overall");
+    else curV="u:list";
+  }
+  else if(V.tab==="prog")curV="prog:"+(V.progTab||"overall");
+  else if(V.tab==="admin"&&ADMIN){
+    if(V.admPickKey)curV="pick:"+V.admPickKey;
+    else if(V.admMTCreate)curV="mtform:"+((V.mtForm&&V.mtForm.editMtId)||"new");
+    else if(V.admMTView)curV="mtdet:"+V.admMTView;
+    else if(V.admMT)curV="mtlist:"+(V.mtTab||"active");
+    else if(V.admLog)curV="ulog";
+    else if(V.admTopics)curV="topics";
+    else if(V.admHist)curV="hist:"+(V.histState.mode||"active")+":"+(V.histState.folder||"");
+    else if(V.admReqs)curV="reqs:"+(V.reqRev||"list")+":"+(V.reqTab||"pending");
+    else if(V.adm&&V.adm.key)curV="admtop:"+V.adm.key;
+  }
   app.scrollTop=(s==="exam"||(curV&&curV===_lastV))?y:0;
   _lastV=curV;syncExamTimer();
 }
@@ -3825,6 +4237,19 @@ app.addEventListener("click",function(e){
     });
     return;
   }
+  if(t.dataset.act==="toggle-home-adv"){
+    V.homeAdv=!V.homeAdv;
+    var advW=document.getElementById("home-adv-wrap");
+    if(advW){
+      advW.style.display=V.homeAdv?"block":"none";
+      t.setAttribute("aria-expanded",V.homeAdv?"true":"false");
+      if(t.lastElementChild)t.lastElementChild.textContent=V.homeAdv?"▲":"▼";
+    }else render();
+    return;
+  }
+  if(t.dataset.act==="progtab"){V.progTab=t.dataset.pt||"overall";return render();}
+  if(t.dataset.act==="uprogtab"){V.usrProgTab=t.dataset.upt||"overall";return render();}
+  if(t.dataset.act==="prog-trash-open"){navPush(function(){V.tab="exams";V.trashOpen=true;V.trash.loaded=false;});return;}
   if(t.dataset.act==="expause")return pauseExam(true);
   if(t.dataset.act==="exresume")return pauseExam(false);
   if(t.dataset.act==="favdiff"){V.favDiffFilter=t.dataset.f;return render();}
@@ -3881,13 +4306,9 @@ app.addEventListener("click",function(e){
     if(p0>=0&&p1>=0&&p1<subIdx.length){var j0=subIdx[p1],tmp=TOPIC_LIST[idx];TOPIC_LIST[idx]=TOPIC_LIST[j0];TOPIC_LIST[j0]=tmp;saveTopicConfig();render();}
     return;
   }
+  if(t.dataset.act==="tl-view"){navPush(function(){V.adm={key:t.dataset.key,sort:"new",text:""};});return;}
   if(t.dataset.act==="tl-ren"){var itR=TOPIC_LIST[+t.dataset.idx];if(itR)topicBulkRename(itR.s,itR.t);return;}
-  if(t.dataset.act==="tl-del"){
-    var di=+t.dataset.idx,itD=TOPIC_LIST[di];if(!itD)return;
-    var qCnt=Q.filter(function(x){return x.s===itD.s&&x.t===itD.t;}).length;
-    if(qCnt&&!confirm("এই টপিকে "+qCnt+"টি প্রশ্ন আছে! তবুও লিস্ট থেকে সরাবেন?"))return;
-    TOPIC_LIST.splice(di,1);saveTopicConfig().then(function(){render();});return;
-  }
+  if(t.dataset.act==="tl-del")return deleteTopicAndQuestions(+t.dataset.idx);
   if(t.dataset.act==="usagelog-open"){navPush(function(){V.admLog=true;V.ulog={items:[],lastDoc:null,hasMore:false,loading:false,err:"",q:"",type:"all"};});return;}
   if(t.dataset.act==="ulog-refresh"){V.ulog.items=[];V.ulog.lastDoc=null;V.ulog.hasMore=false;loadUsageLogs(true);return;}
   if(t.dataset.act==="ulog-more"){loadUsageLogs(false);return;}
@@ -3962,19 +4383,21 @@ app.addEventListener("click",function(e){
     }).catch(function(err){t.disabled=false;alert("ট্র্যাশে পাঠানো যায়নি: "+err.message);loadMoreAttempts(true);});
     return;
   }
-  if(t.dataset.act==="usr"){navPush(function(){V.usrSel=t.dataset.uid;V.usrTrashOpen=false;});return;}
+  if(t.dataset.act==="usr"){navPush(function(){V.usrSel=t.dataset.uid;V.usrTrashOpen=false;V.usrProgTab="overall";});return;}
   if(t.dataset.act==="lang"){S.lang=(S.lang==="bn")?"en":"bn";savePrefs(false);return render();}
   if(t.dataset.act==="theme"){S.theme=(S.theme==="dark")?"light":(S.theme==="light"?"auto":"dark");applyTheme();savePrefs(false);return render();}
   if(t.dataset.act==="uwrongopen"){navPush(function(){V.usrTopic="";V.screen="uwrong";});return;}
+  if(t.dataset.act==="umtwrongopen"){navPush(function(){V.usrTopic="";V.screen="umtwrong";});return;}
   if(t.dataset.act==="utrash-open"){navPush(function(){V.usrTrashOpen=true;V.uatt.trashLoaded=false;});return;}
   if(t.dataset.act==="uexdel"){
     var u2=(V.usrList||[]).filter(function(x){return x.uid===V.usrSel;})[0];if(!u2)return;
-    var ex2=V.uatt.items.filter(function(x){return x.id===t.dataset.exid;})[0];
+    var ex2=(V.uatt.items||[]).filter(function(x){return x.id===t.dataset.exid;})[0]||(V.uatt.mtItems||[]).filter(function(x){return x.id===t.dataset.exid;})[0];
     if(!ex2||!confirm("এই পরীক্ষাটি ৭ দিনের জন্য ছাত্রের ট্র্যাশে পাঠাবেন?\r\n"+ex2.name))return;
     t.disabled=true;
     moveAttemptToTrash(u2.uid,ex2,"admin").then(function(res){
       logUsage("admin_exam_delete",{uid:u2.uid,id:ex2.id,name:ex2.name});
-      V.uatt.items=V.uatt.items.filter(function(x){return x.id!==ex2.id;});
+      V.uatt.items=(V.uatt.items||[]).filter(function(x){return x.id!==ex2.id;});
+      V.uatt.mtItems=(V.uatt.mtItems||[]).filter(function(x){return x.id!==ex2.id;});
       V.uatt.trashLoaded=false;
       u2.data.state=Object.assign({},u2.data.state||{},res.prog);
       render();
@@ -3987,7 +4410,8 @@ app.addEventListener("click",function(e){
     t.disabled=true;
     restoreAttemptFromTrash(u3.uid,exTr).then(function(res){
       V.uatt.trashed=(V.uatt.trashed||[]).filter(function(x){return x.id!==exTr.id;});
-      V.uatt.items=res.active.sort(function(a,b){return (b.finishedAt||b.at||0)-(a.finishedAt||a.at||0);});
+      V.uatt.items=res.active.filter(function(x){return !x.mtId;}).sort(function(a,b){return (b.finishedAt||b.at||0)-(a.finishedAt||a.at||0);});
+      V.uatt.mtItems=res.active.filter(function(x){return !!x.mtId;}).sort(function(a,b){return (b.finishedAt||b.at||0)-(a.finishedAt||a.at||0);});
       u3.data.state=Object.assign({},u3.data.state||{},res.prog);
       alert("পরীক্ষাটি ছাত্রের ইতিহাসে ফিরিয়ে আনা হয়েছে।");render();
     }).catch(function(err){t.disabled=false;alert("সমস্যা: "+err.message);});
@@ -4006,6 +4430,7 @@ app.addEventListener("click",function(e){
     return;
   }
   if(t.dataset.act==="wrongopen"){navPush(function(){V.usrTopic="";V.screen="wrong";});return;}
+  if(t.dataset.act==="mtwrongopen"){navPush(function(){V.usrTopic="";V.screen="mtwrong";});return;}
   if(t.dataset.act==="usrtop"){V.usrTopic=t.dataset.key;return render();}
   if(t.dataset.act==="uexam"){navPush(function(){V.usrExam=t.dataset.exid;V.usrFilter="wrong";});return;}
   if(t.dataset.ufilter){V.usrFilter=t.dataset.ufilter;return render();}
@@ -4067,7 +4492,8 @@ app.addEventListener("click",function(e){
     if(t.dataset.go==="exam")return begin(shuffle(ids2),nm2||("পরীক্ষা – "+new Date().toLocaleDateString("en-GB")));
     navPush(function(){V.title=nm2||"ভুল প্রশ্ন";V.list=ids2;V.screen="browse";});return;
   }
-  if(t.dataset.act==="adm-mt"){navPush(function(){V.admMT=true;V.admMTCreate=false;V.admMTView=null;V.admPickKey=null;});return;}
+  if(t.dataset.act==="adm-mt"){navPush(function(){V.admMT=true;V.mtTab="active";V.admMTCreate=false;V.admMTView=null;V.admPickKey=null;});return;}
+  if(t.dataset.act==="mt-tab"){V.mtTab=t.dataset.mttab||"active";return render();}
   if(t.dataset.act==="mt-new"){navPush(function(){V.admMTCreate=true;V.mtForm={custom:{},picked:{},exUsed:true,selTopics:{},subjOrder:[],customAuto:{},status:"active",pickDiff:""};});return;}
   if(t.dataset.act==="mt-edit")return openEditModelTest(t.dataset.mtid);
   if(t.dataset.act==="mt-list"){V.admMTCreate=false;V.admMTView=null;return render();}
@@ -4075,7 +4501,9 @@ app.addEventListener("click",function(e){
   if(t.dataset.act==="mt-release-all")return releaseAllMT(t.dataset.mtid);
   if(t.dataset.act==="mt-rel-one")return toggleOneQRelease(t.dataset.mtid,t.dataset.qid,false);
   if(t.dataset.act==="mt-lock-one")return toggleOneQRelease(t.dataset.mtid,t.dataset.qid,true);
-  if(t.dataset.act==="mt-del")return deleteModelTest(t.dataset.mtid);
+  if(t.dataset.act==="mt-trash")return trashModelTest(t.dataset.mtid);
+  if(t.dataset.act==="mt-restore")return restoreModelTest(t.dataset.mtid);
+  if(t.dataset.act==="mt-purge")return purgeModelTest(t.dataset.mtid,false);
   if(t.dataset.act==="mt-lb")return showMTLeaderboard(t.dataset.mtid);
   if(t.dataset.act==="mt-pick-open"){V.mtFormScroll=app.scrollTop;navPush(function(){V.admPickKey=t.dataset.key;V.admPickQ="";V.admPickId="";V.mtForm.pickInst="";V.mtForm.pickDiff="";});return;}
   if(t.dataset.act==="mt-subj-up"||t.dataset.act==="mt-subj-down"){
@@ -4118,14 +4546,16 @@ app.addEventListener("click",function(e){
       t.disabled=false;
       if(!res[0].empty){
         var att0=res[0].docs[0].data();
-        if(att0&&att0.deletedAt){
-          V.mtAttended[mt.id]={trashed:true,ex:att0};
-          alert("এই মডেল টেস্টটি আপনার ট্র্যাশে আছে। পুনরায় দিতে পারবেন না; ফিরিয়ে আনতে ট্র্যাশ থেকে রিস্টোর অনুরোধ পাঠান।");
-        }else{
-          V.mtAttended[mt.id]=att0;
-          alert("আপনি ইতিমধ্যে এই মডেল টেস্টে অংশ নিয়েছেন।");
+        if(att0&&!att0.mtTrashedAt){
+          if(att0.deletedAt){
+            V.mtAttended[mt.id]={trashed:true,ex:att0};
+            alert("এই মডেল টেস্টটি আপনার ট্র্যাশে আছে। পুনরায় দিতে পারবেন না; ফিরিয়ে আনতে ট্র্যাশ থেকে রিস্টোর অনুরোধ পাঠান।");
+          }else{
+            V.mtAttended[mt.id]=att0;
+            alert("আপনি ইতিমধ্যে এই মডেল টেস্টে অংশ নিয়েছেন।");
+          }
+          render();return;
         }
-        render();return;
       }
       var srvRuns=extractServerRunning(res[1].data()||{});
       var srvRun=srvRuns.filter(function(x){return x.id===exId&&x.status!=="done";})[0];
@@ -4231,6 +4661,12 @@ app.addEventListener("input",function(e){
   else if(t.id==="a_t")showSugg("t",t.value);
   else if(t.id==="a_src")showSugg("i",t.value);
   else if(t.id==="a_q")checkAdminDup();
+  else if(t.dataset.cfg==="n"){
+    V.cfg.n=t.value;
+    var pN=pool(),sbN=document.getElementById("start"),hsN=document.getElementById("home-live-sum");
+    if(sbN)sbN.textContent=tr(homeStartText(pN));
+    if(hsN){hsN.innerHTML=homeLiveSummaryHtml(pN);trDom(hsN);}
+  }
   else if(t.dataset.subn!==undefined){
     var sNm=t.dataset.subn,sv=t.value.trim(),mx=+t.dataset.max||0;
     V.cfg.subN=V.cfg.subN||{};
@@ -4242,8 +4678,9 @@ app.addEventListener("input",function(e){
         if(over)w.textContent=tr("সর্বোচ্চ "+bn(mx)+"টি");
       }
     });
-    var sb=document.getElementById("start");
-    if(sb)sb.textContent=tr(homeStartText(pool()));
+    var pS=pool(),sb=document.getElementById("start"),hsS=document.getElementById("home-live-sum");
+    if(sb)sb.textContent=tr(homeStartText(pS));
+    if(hsS){hsS.innerHTML=homeLiveSummaryHtml(pS);trDom(hsS);}
   }
   else if(t.dataset.favsubn!==undefined){
     var fsNm=t.dataset.favsubn,fsv=t.value.trim(),fmx=+t.dataset.max||0;
