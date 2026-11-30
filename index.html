@@ -866,7 +866,7 @@ function boot(){
       return Promise.all([
         DB.collection("appConfig").doc("qMeta").get().then(sn=>{if(sn.exists){const d=sn.data()||{};QMETA={qUpd:d.qUpd||0,scoreVer:d.scoreVer||0,totalCount:(d.totalCount!=null?d.totalCount:null),fullSyncAt:d.fullSyncAt||0};}}).catch(()=>{}),
         loadTopicConfig()
-      ]).then(()=>cacheGet().then(c=>loadQuestions(ADMIN&&(!c||c.ver!==CACHE_VER||!c.fullSyncAt||(Date.now()-c.fullSyncAt)>6*3600000)))).then(()=>{
+      ]).then(()=>loadQuestions(false)).then(()=>{
         QERR="";
         if(ADMIN){
           const cnt=dbCount();
@@ -1180,19 +1180,18 @@ function exportExamPptx(ex){
   if(typeof PptxGenJS==="undefined"){alert("স্লাইড লাইব্রেরি লোড হয়নি। দয়া করে ইন্টারনেট সংযোগ চেক করে পেজ রিলোড দিন।");return;}
   const qs=ex.ids.map(id=>BY[id]).filter(Boolean),L=optL();
   if(!qs.length){alert(S.lang==="bn"?"কোনো প্রশ্ন পাওয়া যায়নি।":"No questions found.");return;}
-  const pptx=new PptxGenJS();pptx.layout="LAYOUT_16x9";pptx.title=ex.name||"Corui Academy";
+  const pptx=new PptxGenJS();pptx.layout="LAYOUT_WIDE";pptx.title=ex.name||"Corui Academy";
   for(let i=0;i<qs.length;i+=2){
     const pair=qs.slice(i,i+2),slide=pptx.addSlide(),runs=[],noteParts=[];
     pair.forEach((q,pi)=>{
-      const src=srcOf(q),qHead="Q "+q.id+". "+q.q+(src?" ("+src+")":"");
-      if(pi>0)runs.push({text:"",options:{breakLine:true,fontSize:14}});
-      runs.push({text:qHead,options:{bold:false,color:"1B2340",breakLine:true}});
-      q.o.forEach((o,k)=>{runs.push({text:L[k]+") "+o,options:{bold:false,color:"1B2340",breakLine:!(pi===pair.length-1&&k===q.o.length-1)}});});
+      const src=srcOf(q),qHead=q.id+". "+q.q+(src?" ["+src+"]":"");
+      if(pi>0)runs.push({text:"",options:{breakLine:true,fontSize:16}});
+      runs.push({text:qHead,options:{bold:false,color:"000000",breakLine:true}});
+      q.o.forEach((o,k)=>{runs.push({text:L[k]+") "+o,options:{bold:false,color:"000000",breakLine:!(pi===pair.length-1&&k===q.o.length-1)}});});
       const rawExp=composeExplText(q).replace(/^Question-\s*\([^\r\n]*\)\r?\n?/i,"").trim();
-      noteParts.push("(Q "+q.id+" - "+tlabel(q.t)+")\nAnswer: "+L[q.a]+(rawExp?"\n"+rawExp:""));
+      noteParts.push("("+q.id+" - "+tlabel(q.t)+")\nAnswer: "+L[q.a]+(rawExp?"\n"+rawExp:""));
     });
-    slide.background={color:"F3F5F9"};
-    slide.addText(runs,{shape:pptx.ShapeType.roundRect,x:0.35,y:0.28,w:9.3,h:5.06,fill:{color:"FFFFFF"},line:{color:"DCE1EE",pt:1.5},rectRadius:0.06,valign:"top",margin:[10,14,10,14],fontFace:"Times New Roman",fontSize:28,bold:false,paraSpaceAfter:3});
+    slide.addText(runs,{shape:pptx.ShapeType.rect,x:0.4,y:0.3,w:12.53,h:6.9,fill:{color:"FFFFFF"},line:{color:"E0E4EE",pt:1},valign:"top",margin:[14,18,14,18],fontFace:"Times New Roman",fontSize:28,bold:false,paraSpaceAfter:2});
     slide.addNotes(noteParts.join("\n\n--------------------------------\n\n"));
   }
   const fname=(ex.name||"Corui_Slides").replace(/[\\/:*?"<>|]/g,"_").slice(0,60)+".pptx";
@@ -3170,7 +3169,7 @@ app.addEventListener("click",e=>{
   if(t.dataset.fav){const id=t.dataset.fav;if(S.fav[id]){delete S.fav[id];queueFavChange("fav",id,0);}else{S.fav[id]=1;queueFavChange("fav",id,1);}flushPendingFavs(false);t.textContent=S.fav[id]?"★":"☆";return;}
   if(t.dataset.k!==undefined)return answer(t.dataset.id,+t.dataset.k);
   if(t.id==="start"){const p=pool(),ids=pickHomeIds(p);if(!ids.length)return;const nm=((document.getElementById("exname")||{}).value||"").trim(),revTag=curRevId("home");return begin(ids,nm||("পরীক্ষা – Rev "+revTag+" · "+new Date().toLocaleDateString("en-GB")),{mode:V.cfg.mode||"subject",homeRev:revTag});}
-  if(t.id==="quit")return finish(false);if(t.id==="redo")return begin(shuffle(V.ex.bad),"ভুলগুলো আবার");
+  if(t.id==="quit")return finish(false);if(t.id==="redo")return begin(shuffle(V.ex.bad),"ভুলগুলো আবার",{homeRev:V.ex.homeRev||null,favRev:V.ex.favRev||null});
   if(t.dataset.filter){V.filter=t.dataset.filter;return render();}
   if(t.dataset.go){
     const kind2=t.dataset.kind,nm2=((document.getElementById("lname")||{}).value||"").trim();
