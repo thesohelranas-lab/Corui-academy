@@ -29,6 +29,9 @@ h1{font-size:22px;margin:4px 0 12px;font-weight:700}h2{font-size:17px;margin:18p
 .weak-badge{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;margin-right:6px}
 .weak-badge.crit{background:var(--badbg);color:var(--bad);border:1px solid var(--bad)}.weak-badge.warn{background:var(--warnbg);color:var(--warn);border:1px solid var(--warn)}
 .home-sum{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:7px 10px;margin-top:8px;font-size:13px;line-height:1.55;color:var(--muted)}.home-sum b{color:var(--ink)}
+.adv-btn{width:100%;margin:4px 0 6px;display:flex;justify-content:space-between;align-items:center}
+.adv-btn.open{background:var(--warnbg);border-color:var(--warn);color:var(--ink);font-weight:700}
+.adv-box{background:var(--warnbg);border:1.5px solid var(--warn);border-radius:10px;padding:10px 12px;margin:2px 0 8px}
 .opt-edit-row{display:flex;align-items:center;gap:6px;background:var(--bg);border:1.5px solid var(--line);border-radius:10px;padding:4px 8px;margin-bottom:6px;min-width:0}
 .opt-edit-row.active{border-color:var(--ok);background:var(--okbg)}.opt-edit-row input[type=radio]{width:20px;height:20px;accent-color:var(--ok);cursor:pointer;flex:none}
 .opt-edit-row input[type=text]{border:0;background:none;padding:6px 4px;margin:0;flex:1;min-width:0;width:100%}.opt-edit-row input[type=text]:focus{outline:none}
@@ -65,7 +68,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent)}
 .off-badge{display:inline-block;font-size:12px;color:var(--muted);background:var(--bg);padding:2px 8px;border-radius:999px;vertical-align:middle}
 .warn-badge{display:inline-block;font-size:12px;font-weight:700;color:var(--warn);background:var(--warnbg);padding:2px 9px;border-radius:999px;vertical-align:middle}
 .pause-box{background:var(--warnbg);border:1.5px solid var(--warn);border-radius:12px;padding:18px 16px;text-align:center;margin:16px 0}
-.rev-box{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px 11px;margin:4px 0 8px}
+.rev-box{background:var(--bg);border:1.5px solid var(--accent);border-radius:10px;padding:10px 12px;margin:0 0 10px}
 .edit-box{background:var(--bg);border-radius:10px;padding:10px;margin-top:8px;border-left:3px solid var(--ok)}
 .sugg-wrap{position:relative}
 .sugg-list{display:none;position:absolute;left:0;right:0;top:100%;z-index:20;background:var(--surface);border:1.5px solid var(--accent);border-radius:10px;min-width:160px;max-height:210px;overflow-y:auto;box-shadow:0 8px 20px rgba(0,0,0,.15)}
@@ -121,7 +124,7 @@ const NEG=0.25,SEC_PER_Q=30,REG_INIT=5,REG_MORE=10,MT_PAGE=5,TRASH_MS=7*864e5,HI
 const ADMIN_EMAIL="thesohelranas@gmail.com";
 const ID_PFX=[["বাংলা","B"],["bangla","B"],["english","E"],["ইংরেজি","E"],["সাধারণ","G"],["gk","G"],["general","G"],["গণিত","M"],["math","M"]];
 const IMP_FIELDS=["s","t","q","o","a","i","y","bn","e","ex","rule","explText","diff","v"];
-const DEFAULT_CFG={topics:{},subN:{},pool:"new",homeRevId:"1",inst:"",mcq:"",n:10,order:"rand",mode:"subject",showTopic:false,reveal:"instant",timer:true,favPool:"round",favRevId:"1",favN:20,favOrder:"rand",favMode:"subject",favSubN:{}};
+const DEFAULT_CFG={topics:{},subN:{},pool:"new",homeRevId:"1",inst:"",mcq:"",n:10,order:"rand",mode:"subject",showTopic:false,reveal:"instant",timer:true,favPool:"new",favRevId:"1",favN:20,favOrder:"rand",favMode:"subject",favSubN:{}};
 
 let ADMIN=false,Q=[],RAW={},BY={},insts=[],MT_LIST=[],MT_TRASH=[],TOPIC_LIST=[],QERR="";
 let QMETA={qUpd:0,scoreVer:0,totalCount:null,fullSyncAt:0},CACHE_VER=2,fullSyncTriedKey="";
@@ -129,7 +132,7 @@ let UID=null,DB=null,booted=false,draftsReady=false;
 let prefsTimer=null,favTimer=null,runSaveTimer=null,draftTimer=null,hbTimer=null,retryT=null,exTimer=null,exPingTick=0;
 let usrUnsub=null,reqUnsub=null,mtUnsub=null,userDocUnsub=null,qMetaUnsub=null,topicsUnsub=null,activeAttUnsub=null,mtRestUnsub=null;
 let STATE_OK=false,saveFailing=false,finishingCount=0,pendingTx=[],APPLIED=[],prefsDirty=false,runDirty=false,recomputingMine=false,loadingQNow=false;
-let S={seen:{},wrong:{},fav:{},favRound:{},favRevs:{},favRevSt:{},homeRound:{},homeRevs:{},homeRevSt:{},st:{},hist:[],exams:[],lang:"en",theme:"auto",cfg:null,lastScoreSync:0};
+let S={seen:{},wrong:{},fav:{},favRound:{},favRevs:{},favRevWrong:{},favRevSt:{},homeRound:{},homeRevs:{},homeRevWrong:{},homeRevSt:{},st:{},hist:[],exams:[],lang:"en",theme:"auto",cfg:null,lastScoreSync:0};
 let V_AUTH={mode:"login",msg:"",ok:false};
 const app=document.getElementById("app");
 
@@ -167,8 +170,12 @@ function fmtSec(sec){sec=Math.max(0,Math.floor(sec||0));const m=Math.floor(sec/6
 function toLocalInput(ms){const d=new Date(ms),p=n=>(n<10?"0":"")+n;return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+"T"+p(d.getHours())+":"+p(d.getMinutes());}
 function shuffle(a){a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1)),t=a[i];a[i]=a[j];a[j]=t;}return a;}
 function clean(x){const c=JSON.parse(JSON.stringify(x));delete c.id;delete c._finishing;delete c.dirtyCount;delete c.pendingFinish;Object.keys(c).forEach(k=>{if(c[k]===""||c[k]===null||(Array.isArray(c[k])&&!c[k].length))delete c[k];});return c;}
-const normalize=d=>{d=d||{};return {seen:d.seen||{},wrong:d.wrong||{},fav:d.fav||{},favRound:d.favRound||{},favRevs:d.favRevs||{},favRevSt:d.favRevSt||{},homeRound:d.homeRound||{},homeRevs:d.homeRevs||{},homeRevSt:d.homeRevSt||{},st:d.st||{},hist:d.hist||[],exams:d.exams||[],runMap:d.runMap||{},lang:d.lang||"en",theme:d.theme||"auto",cfg:d.cfg||null,lastScoreSync:d.lastScoreSync||0};};
-function applyCfgFromState(){const src=S.cfg||{};V.cfg=Object.assign({},DEFAULT_CFG,src,{topics:Object.assign({},src.topics||{}),subN:Object.assign({},src.subN||{}),favSubN:Object.assign({},src.favSubN||{})});if(!V.cfg.favRevId)V.cfg.favRevId="1";if(!V.cfg.homeRevId)V.cfg.homeRevId="1";}
+const normalize=d=>{d=d||{};return {seen:d.seen||{},wrong:d.wrong||{},fav:d.fav||{},favRound:d.favRound||{},favRevs:d.favRevs||{},favRevWrong:d.favRevWrong||{},favRevSt:d.favRevSt||{},homeRound:d.homeRound||{},homeRevs:d.homeRevs||{},homeRevWrong:d.homeRevWrong||{},homeRevSt:d.homeRevSt||{},st:d.st||{},hist:d.hist||[],exams:d.exams||[],runMap:d.runMap||{},lang:d.lang||"en",theme:d.theme||"auto",cfg:d.cfg||null,lastScoreSync:d.lastScoreSync||0};};
+function applyCfgFromState(){
+  const src=S.cfg||{};V.cfg=Object.assign({},DEFAULT_CFG,src,{topics:Object.assign({},src.topics||{}),subN:Object.assign({},src.subN||{}),favSubN:Object.assign({},src.favSubN||{})});
+  if(!V.cfg.favRevId)V.cfg.favRevId="1";if(!V.cfg.homeRevId)V.cfg.homeRevId="1";
+  if(V.cfg.favPool==="round")V.cfg.favPool="new";if(V.cfg.pool==="round")V.cfg.pool="new";
+}
 function applyTheme(){const t=S.theme||"auto";if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t);else document.documentElement.removeAttribute("data-theme");}
 const gv=id=>{const el=document.getElementById(id);return el?el.value.trim():"";};
 const mkFP=seg=>new firebase.firestore.FieldPath(...seg);
@@ -179,24 +186,21 @@ const chipsHtml=(list,act,attr,cur)=>'<div class="chips mt-0">'+list.map(x=>'<bu
 function runBatches(items,size,fn){const ch=[];for(let i=0;i<items.length;i+=size)ch.push(items.slice(i,i+size));return ch.reduce((p,c,i)=>p.then(()=>fn(c,i,ch.length)),Promise.resolve());}
 const mtById=id=>MT_LIST.concat(MT_TRASH).find(x=>x.id===id)||null;
 
-/* ===== রিভিশন হেল্পার (Home ও Favorite উভয়ের জন্য) ===== */
-const REV_KEYS={fav:{cfg:"favRevId",rnd:"favRound",revs:"favRevs",st:"favRevSt"},home:{cfg:"homeRevId",rnd:"homeRound",revs:"homeRevs",st:"homeRevSt"}};
+/* ===== রিভিশন হেল্পার (Season ভিত্তিক: Seen, Wrong, Accuracy) ===== */
+const REV_KEYS={fav:{cfg:"favRevId",rnd:"favRound",revs:"favRevs",wr:"favRevWrong",st:"favRevSt"},home:{cfg:"homeRevId",rnd:"homeRound",revs:"homeRevs",wr:"homeRevWrong",st:"homeRevSt"}};
 function curRevId(scope){const k=REV_KEYS[scope||"fav"];return String((V.cfg&&V.cfg[k.cfg])||"1").replace(/[^0-9]/g,"")||"1";}
 function getRevMap(scope,revId){
   const k=REV_KEYS[scope||"fav"];revId=String(revId||curRevId(scope));
   if(revId==="1"){S[k.rnd]=S[k.rnd]||{};return S[k.rnd];}
   S[k.revs]=S[k.revs]||{};S[k.revs][revId]=S[k.revs][revId]||{};return S[k.revs][revId];
 }
-function setRevSeen(scope,revId,qid,on){
+function getRevWrongMap(scope,revId){
   const k=REV_KEYS[scope||"fav"];revId=String(revId||curRevId(scope));
-  const m=getRevMap(scope,revId);
-  if(on){m[qid]=1;queueFavChange(revId==="1"?k.rnd:k.revs,qid,1,revId);}
-  else{delete m[qid];queueFavChange(revId==="1"?k.rnd:k.revs,qid,0,revId);}
+  S[k.wr]=S[k.wr]||{};S[k.wr][revId]=S[k.wr][revId]||{};return S[k.wr][revId];
 }
 function availableRevs(scope){
   const k=REV_KEYS[scope||"fav"],set={"1":1,"2":1};
-  Object.keys(S[k.revs]||{}).forEach(r=>{if(/^\d+$/.test(r))set[r]=1;});
-  Object.keys(S[k.st]||{}).forEach(r=>{if(/^\d+$/.test(r))set[r]=1;});
+  [S[k.revs],S[k.wr],S[k.st]].forEach(obj=>Object.keys(obj||{}).forEach(r=>{if(/^\d+$/.test(r))set[r]=1;}));
   const cur=curRevId(scope);if(/^\d+$/.test(cur))set[cur]=1;
   return Object.keys(set).sort((a,b)=>(+a)-(+b));
 }
@@ -208,36 +212,16 @@ function writeRunLocal(u,obj){if(!u)return;try{if(!Object.keys(obj.exams||{}).le
 function saveRunLocal(ex){if(!UID||!ex||!ex.id)return;const st=readRunLocal(UID),cp=JSON.parse(JSON.stringify(ex));delete cp._finishing;st.exams[ex.id]=cp;writeRunLocal(UID,st);}
 function removeRunLocal(id){if(!UID||!id)return;const st=readRunLocal(UID);if(st.exams[id]){delete st.exams[id];writeRunLocal(UID,st);}}
 
-const Q_EMPTY=()=>({fav:{},favRound:{},favRevs:{},homeRound:{},homeRevs:{}});
-function readFavQueue(u){if(!u)return Q_EMPTY();try{const p=JSON.parse(localStorage.getItem(favQKey(u))||"null")||{};return Object.assign(Q_EMPTY(),p);}catch(e){return Q_EMPTY();}}
-function writeFavQueue(u,q){
-  if(!u)return;
-  try{
-    const has=Object.keys(q.fav).length||Object.keys(q.favRound).length||Object.keys(q.homeRound).length||["favRevs","homeRevs"].some(rk=>Object.keys(q[rk]||{}).some(r=>Object.keys(q[rk][r]||{}).length>0));
-    if(!has)localStorage.removeItem(favQKey(u));else localStorage.setItem(favQKey(u),JSON.stringify(q));
-  }catch(e){}
-}
-function queueFavChange(kind,qid,val,revId){
-  if(!UID||!qid)return;
-  const q=readFavQueue(UID);
-  if(kind==="favRevs"||kind==="homeRevs"){revId=String(revId||"2");q[kind]=q[kind]||{};q[kind][revId]=q[kind][revId]||{};q[kind][revId][qid]=val?1:0;}
-  else{q[kind]=q[kind]||{};q[kind][qid]=val?1:0;}
-  writeFavQueue(UID,q);saveStateCache();
-}
-function applyFavQueueToState(st,u){
-  const fq=readFavQueue(u);
-  ["fav","favRound","homeRound"].forEach(k=>Object.keys(fq[k]||{}).forEach(id=>{if(fq[k][id])st[k][id]=1;else delete st[k][id];}));
-  ["favRevs","homeRevs"].forEach(rk=>{
-    st[rk]=st[rk]||{};
-    Object.keys(fq[rk]||{}).forEach(rid=>{st[rk][rid]=st[rk][rid]||{};Object.keys(fq[rk][rid]||{}).forEach(id=>{if(fq[rk][rid][id])st[rk][rid][id]=1;else delete st[rk][rid][id];});});
-  });
-}
+function readFavQueue(u){if(!u)return {fav:{}};try{const p=JSON.parse(localStorage.getItem(favQKey(u))||"null")||{};return {fav:p.fav||{}};}catch(e){return {fav:{}};}}
+function writeFavQueue(u,q){if(!u)return;try{if(!Object.keys(q.fav||{}).length)localStorage.removeItem(favQKey(u));else localStorage.setItem(favQKey(u),JSON.stringify(q));}catch(e){}}
+function queueFavChange(kind,qid,val){if(!UID||!qid||kind!=="fav")return;const q=readFavQueue(UID);q.fav[qid]=val?1:0;writeFavQueue(UID,q);saveStateCache();}
+function applyFavQueueToState(st,u){const fq=readFavQueue(u);Object.keys(fq.fav||{}).forEach(id=>{if(fq.fav[id])st.fav[id]=1;else delete st.fav[id];});}
 
 function saveStateCache(){
   if(!UID)return;
   try{
     const attCache=(V.att.items?V.att.items.slice(0,12):[]).concat(V.mtAtt.items?V.mtAtt.items.slice(0,8):[]);
-    localStorage.setItem(cacheKey(UID),JSON.stringify({at:Date.now(),state:{seen:S.seen,wrong:S.wrong,fav:S.fav,favRound:S.favRound,favRevs:S.favRevs,favRevSt:S.favRevSt,homeRound:S.homeRound,homeRevs:S.homeRevs,homeRevSt:S.homeRevSt,st:S.st,hist:S.hist,lang:S.lang,theme:S.theme,cfg:S.cfg,lastScoreSync:S.lastScoreSync||0},attCache}));
+    localStorage.setItem(cacheKey(UID),JSON.stringify({at:Date.now(),state:{seen:S.seen,wrong:S.wrong,fav:S.fav,favRound:S.favRound,favRevs:S.favRevs,favRevWrong:S.favRevWrong,favRevSt:S.favRevSt,homeRound:S.homeRound,homeRevs:S.homeRevs,homeRevWrong:S.homeRevWrong,homeRevSt:S.homeRevSt,st:S.st,hist:S.hist,lang:S.lang,theme:S.theme,cfg:S.cfg,lastScoreSync:S.lastScoreSync||0},attCache}));
   }catch(e){}
 }
 function loadStateCache(u){
@@ -279,10 +263,7 @@ function saveBar(msg){
   if(!el){el=document.createElement("div");el.id="savebar";el.style.cssText="position:fixed;top:0;left:0;right:0;z-index:99;background:#b3261e;color:#fff;padding:8px 12px;text-align:center;font-size:14px";document.body.appendChild(el);}
   el.textContent=msg;
 }
-function hasFavPending(){
-  const fq=readFavQueue(UID);
-  return !!(Object.keys(fq.fav).length||Object.keys(fq.favRound).length||Object.keys(fq.homeRound).length||["favRevs","homeRevs"].some(rk=>Object.keys(fq[rk]||{}).some(r=>Object.keys(fq[rk][r]||{}).length>0)));
-}
+const hasFavPending=()=>Object.keys(readFavQueue(UID).fav).length>0;
 const checkSaveClear=()=>{if(!saveFailing&&!pendingTx.length&&!hasFavPending()&&STATE_OK)saveBar("");};
 function saveFail(on,customMsg){saveFailing=on;if(on){saveBar(customMsg||"⚠ সেভ হয়নি। নেট চেক করুন, আবার চেষ্টা চলছে…");clearTimeout(retryT);retryT=setTimeout(retryAll,8000);}else checkSaveClear();}
 const hasPendingSaves=()=>!!(UID&&(finishingCount>0||pendingTx.length||saveFailing||prefsTimer||favTimer||runSaveTimer||draftTimer||hasFavPending()));
@@ -302,21 +283,15 @@ function flushPendingFavs(immediate){
   const u=UID;
   const run=()=>{
     favTimer=null;
-    const snapQ=readFavQueue(u),ops=[],delV=firebase.firestore.FieldValue.delete();
-    ["fav","favRound","homeRound"].forEach(k=>Object.keys(snapQ[k]||{}).forEach(qid=>ops.push({kind:k,qid,val:snapQ[k][qid]?1:0,path:["state",k,qid],fval:snapQ[k][qid]?1:delV})));
-    ["favRevs","homeRevs"].forEach(rk=>Object.keys(snapQ[rk]||{}).forEach(rid=>Object.keys(snapQ[rk][rid]||{}).forEach(qid=>ops.push({kind:rk,rid,qid,val:snapQ[rk][rid][qid]?1:0,path:["state",rk,rid,qid],fval:snapQ[rk][rid][qid]?1:delV}))));
+    const snapQ=readFavQueue(u),delV=firebase.firestore.FieldValue.delete();
+    const ops=Object.keys(snapQ.fav||{}).map(qid=>({qid,val:snapQ.fav[qid]?1:0,path:["state","fav",qid],fval:snapQ.fav[qid]?1:delV}));
     if(!ops.length)return Promise.resolve();
     return runBatches(ops,200,(chunk,ci,tot)=>{
       const pOps=chunk.map(o=>({path:o.path,val:o.fval}));
       if(ci===tot-1)pOps.push({path:["updated"],val:Date.now()},{path:["lastActive"],val:Date.now()});
       return patchUserFields(u,pOps).then(()=>{
         if(UID!==u)return;
-        const curQ=readFavQueue(u);
-        chunk.forEach(o=>{
-          if(o.rid){if(curQ[o.kind]&&curQ[o.kind][o.rid]&&curQ[o.kind][o.rid][o.qid]===o.val)delete curQ[o.kind][o.rid][o.qid];}
-          else if(curQ[o.kind]&&curQ[o.kind][o.qid]===o.val)delete curQ[o.kind][o.qid];
-        });
-        writeFavQueue(u,curQ);
+        const curQ=readFavQueue(u);chunk.forEach(o=>{if(curQ.fav&&curQ.fav[o.qid]===o.val)delete curQ.fav[o.qid];});writeFavQueue(u,curQ);
       });
     }).then(()=>{if(UID===u&&!prefsDirty&&!runDirty&&!hasFavPending())saveFail(false);}).catch(err=>{console.warn(err);saveFail(true);});
   };
@@ -440,22 +415,16 @@ function watchQMeta(){
   },err=>console.warn(err));
 }
 function watchTopics(){if(topicsUnsub||!DB)return;topicsUnsub=DB.collection("appConfig").doc("topics").onSnapshot(sn=>{if(sn.exists&&Array.isArray(sn.data().list)){TOPIC_LIST=sn.data().list;safeRender();}},()=>{});}
+const PROG_STATE_FIELDS=["seen","wrong","st","hist","favRound","favRevs","favRevWrong","favRevSt","homeRound","homeRevs","homeRevWrong","homeRevSt"];
 function watchUserDoc(){
   if(userDocUnsub||!UID||!DB)return;
   const u=UID;
   userDocUnsub=DB.collection("users").doc(u).onSnapshot(sn=>{
     if(UID!==u||!sn.exists||sn.metadata.hasPendingWrites)return;
     const d=sn.data()||{},srv=normalize(d.state);let changed=false,listStale=false;
-    const fq=readFavQueue(u);
-    ["fav","favRound","homeRound"].forEach(k=>{
-      const nxt=Object.assign({},srv[k]);Object.keys(fq[k]||{}).forEach(id=>{if(fq[k][id])nxt[id]=1;else delete nxt[id];});
-      if(JSON.stringify(nxt)!==JSON.stringify(S[k])){S[k]=nxt;changed=true;}
-    });
-    ["favRevs","homeRevs"].forEach(rk=>{
-      const nxt=JSON.parse(JSON.stringify(srv[rk]||{}));
-      Object.keys(fq[rk]||{}).forEach(rid=>{nxt[rid]=nxt[rid]||{};Object.keys(fq[rk][rid]||{}).forEach(id=>{if(fq[rk][rid][id])nxt[rid][id]=1;else delete nxt[rid][id];});});
-      if(JSON.stringify(nxt)!==JSON.stringify(S[rk]||{})){S[rk]=nxt;changed=true;}
-    });
+    const fq=readFavQueue(u),nxtFav=Object.assign({},srv.fav);
+    Object.keys(fq.fav||{}).forEach(id=>{if(fq.fav[id])nxtFav[id]=1;else delete nxtFav[id];});
+    if(JSON.stringify(nxtFav)!==JSON.stringify(S.fav)){S.fav=nxtFav;changed=true;}
     if(!prefsTimer&&!prefsDirty){if(srv.lang&&srv.lang!==S.lang){S.lang=srv.lang;changed=true;}if(srv.theme&&srv.theme!==S.theme){S.theme=srv.theme;applyTheme();changed=true;}}
     S.lastScoreSync=Math.max(S.lastScoreSync||0,d.lastScoreSync||0);S._adminDeleted=d.adminDeleted||[];S._userDeleted=d.userDeleted||[];
     const delAll=S._adminDeleted.concat(S._userDeleted),srvRun=extractServerRunning(d).filter(x=>!delAll.includes(x.id)),locMap={},mergedList=[];
@@ -468,8 +437,8 @@ function watchUserDoc(){
     Object.keys(locMap).forEach(id=>{if(delAll.includes(id))removeRunLocal(id);else mergedList.push(locMap[id]);});
     S.exams=mergedList;
     if(!finishingCount&&!pendingTx.length&&!recomputingMine){
-      if(["wrong","seen","hist","favRevSt","homeRevSt"].some(k=>JSON.stringify(srv[k]||{})!==JSON.stringify(S[k]||{}))){
-        S.seen=srv.seen;S.wrong=srv.wrong;S.st=srv.st;S.hist=srv.hist;S.favRevSt=srv.favRevSt||{};S.homeRevSt=srv.homeRevSt||{};
+      if(PROG_STATE_FIELDS.some(k=>JSON.stringify(srv[k]||{})!==JSON.stringify(S[k]||{}))){
+        PROG_STATE_FIELDS.forEach(k=>{S[k]=srv[k];});
         changed=true;listStale=true;
       }
     }
@@ -494,7 +463,7 @@ function watchActiveAttempt(exId){
   },()=>{});
 }
 
-/* ===== ৪. প্রোগ্রেস, রিভিশন Accuracy, ট্র্যাশ ও অ্যাটেম্পটস ===== */
+/* ===== ৪. প্রোগ্রেস (Global + Revision Seasons), ট্র্যাশ ও অ্যাটেম্পটস ===== */
 function computeResultStats(ex){
   const ids=(ex.ids||[]).filter(id=>!!BY[id]),exNeg=ex.neg!=null?ex.neg:NEG;let c=0,w=0;
   ids.forEach(id=>{const a=(ex.a||{})[id];if(a!==undefined)(a===BY[id].a?c++:w++);});
@@ -502,28 +471,42 @@ function computeResultStats(ex){
 }
 function applyFinish(st,ex){
   let c=0,w=0;
+  const revH=ex.homeRev?String(ex.homeRev):null,revF=ex.favRev?String(ex.favRev):null;
+  const hSeen=revH?(revH==="1"?(st.homeRound=st.homeRound||{}):((st.homeRevs=st.homeRevs||{})[revH]=(st.homeRevs[revH]||{}))):null;
+  const hWr=revH?((st.homeRevWrong=st.homeRevWrong||{})[revH]=(st.homeRevWrong[revH]||{})):null;
+  const fSeen=revF?(revF==="1"?(st.favRound=st.favRound||{}):((st.favRevs=st.favRevs||{})[revF]=(st.favRevs[revF]||{}))):null;
+  const fWr=revF?((st.favRevWrong=st.favRevWrong||{})[revF]=(st.favRevWrong[revF]||{})):null;
   (ex.ids||[]).forEach(id=>{
     const a=(ex.a||{})[id];if(a===undefined||!BY[id])return;
+    const ok=a===BY[id].a;
     st.seen[id]=1;const s3=st.st[id]=st.st[id]||[0,0];
-    if(a===BY[id].a){s3[0]++;c++;delete st.wrong[id];}else{s3[1]++;w++;st.wrong[id]=1;}
+    if(ok){s3[0]++;c++;delete st.wrong[id];}else{s3[1]++;w++;st.wrong[id]=1;}
+    if(hSeen){hSeen[id]=1;if(ok)delete hWr[id];else hWr[id]=1;}
+    if(fSeen){fSeen[id]=1;if(ok)delete fWr[id];else fWr[id]=1;}
   });
-  if(ex.favRev){st.favRevSt=st.favRevSt||{};const rs=st.favRevSt[ex.favRev]=st.favRevSt[ex.favRev]||[0,0];rs[0]+=c;rs[1]+=w;}
-  if(ex.homeRev){st.homeRevSt=st.homeRevSt||{};const hr=st.homeRevSt[ex.homeRev]=st.homeRevSt[ex.homeRev]||[0,0];hr[0]+=c;hr[1]+=w;}
+  if(revH){st.homeRevSt=st.homeRevSt||{};const hr=st.homeRevSt[revH]=st.homeRevSt[revH]||[0,0];hr[0]+=c;hr[1]+=w;}
+  if(revF){st.favRevSt=st.favRevSt||{};const fr=st.favRevSt[revF]=st.favRevSt[revF]||[0,0];fr[0]+=c;fr[1]+=w;}
   const r=ex.r||computeResultStats(ex);
   st.hist.unshift({d:ex.finishedAt||ex.at,t:ex.name,n:r.n,c:r.c,w:r.w,sc:r.sc});st.hist=st.hist.slice(0,30);
 }
-function computeProgressFromAttempts(attempts){
+function computeProgressFromAttempts(attempts,srvFallback){
   const active=(attempts||[]).filter(ex=>ex&&!ex.deletedAt&&!ex.mtTrashedAt).sort((a,b)=>(a.finishedAt||a.at||0)-(b.finishedAt||b.at||0));
-  const st={seen:{},wrong:{},st:{},hist:[],favRevSt:{},homeRevSt:{}};
+  const st={seen:{},wrong:{},st:{},hist:[],favRound:{},favRevs:{},favRevWrong:{},favRevSt:{},homeRound:{},homeRevs:{},homeRevWrong:{},homeRevSt:{}};
   active.forEach(ex=>applyFinish(st,ex));
+  if(srvFallback&&!active.some(x=>!!x.favRev)&&(Object.keys(srvFallback.favRound||{}).length||Object.keys(srvFallback.favRevs||{}).length)){
+    st.favRound=srvFallback.favRound||{};st.favRevs=srvFallback.favRevs||{};
+  }
   return st;
 }
 const sameRes=(a,b)=>!!(a&&b&&a.n===b.n&&a.c===b.c&&a.w===b.w&&a.sk===b.sk&&Math.abs((a.sc||0)-(b.sc||0))<0.001);
+function progUpdPayload(prog){
+  const o={};PROG_STATE_FIELDS.forEach(k=>{o["state."+k]=prog[k];});return o;
+}
 function recomputeUserProgressByUid(uid,targetScoreVer){
   if(!uid||!DB||!Q.length)return Promise.resolve(null);
   const uRef=DB.collection("users").doc(uid);
   return Promise.all([uRef.get(),uRef.collection("attempts").get()]).then(res=>{
-    const em=res[0].exists?((res[0].data()||{}).email||""):"";
+    const uData=res[0].exists?(res[0].data()||{}):{},em=uData.email||"",srvSt=normalize(uData.state);
     const all=[],active=[],expired=[],now=Date.now();
     res[1].forEach(doc=>{const d=doc.data();if(!d)return;if(d.deletedAt&&!d.mtTrashedAt&&d.expireAt&&d.expireAt<=now){expired.push(d);return;}all.push(d);if(!d.deletedAt&&!d.mtTrashedAt)active.push(d);});
     const jobs=[];
@@ -538,8 +521,9 @@ function recomputeUserProgressByUid(uid,targetScoreVer){
         if(ex.mtId)jobs.push(DB.collection("modelTests").doc(ex.mtId).collection("scores").doc(uid).set({uid,email:em,c:nr.c,w:nr.w,sk:nr.sk,sc:nr.sc,finishedAt:ex.finishedAt||ex.at}).catch(()=>{}));
       }
     });
-    const prog=computeProgressFromAttempts(active),ver=(targetScoreVer!=null)?targetScoreVer:(QMETA.scoreVer||Date.now());
-    jobs.push(uRef.update({"state.seen":prog.seen,"state.wrong":prog.wrong,"state.st":prog.st,"state.hist":prog.hist,"state.favRevSt":prog.favRevSt,"state.homeRevSt":prog.homeRevSt,lastScoreSync:ver,updated:Date.now()}).catch(()=>uRef.set({state:prog,lastScoreSync:ver,updated:Date.now()},{merge:true})));
+    const prog=computeProgressFromAttempts(active,srvSt),ver=(targetScoreVer!=null)?targetScoreVer:(QMETA.scoreVer||Date.now());
+    const upd=Object.assign(progUpdPayload(prog),{lastScoreSync:ver,updated:Date.now()});
+    jobs.push(uRef.update(upd).catch(()=>uRef.set({state:prog,lastScoreSync:ver,updated:Date.now()},{merge:true})));
     return Promise.all(jobs).then(()=>({prog,active,all,scoreVer:ver}));
   });
 }
@@ -566,11 +550,12 @@ function txProgress(mut,key){
     const d=sn.data()||{},srv=normalize(d.state),ap=(d.applied||[]).slice();
     if(key&&ap.includes(key))return srv;
     mut(srv);if(key)ap.push(key);
-    tx.set(ref,{state:{seen:srv.seen,wrong:srv.wrong,st:srv.st,hist:srv.hist,favRevSt:srv.favRevSt,homeRevSt:srv.homeRevSt},applied:ap.slice(-300),updated:Date.now()},{mergeFields:["state.seen","state.wrong","state.st","state.hist","state.favRevSt","state.homeRevSt","applied","updated"]});
+    const stP={},mF=["applied","updated"];PROG_STATE_FIELDS.forEach(k=>{stP[k]=srv[k];mF.push("state."+k);});
+    tx.set(ref,{state:stP,applied:ap.slice(-300),updated:Date.now()},{mergeFields:mF});
     return srv;
   })).then(srv=>{
     if(!srv||UID!==u)return;
-    Object.assign(S,{seen:srv.seen,wrong:srv.wrong,st:srv.st,hist:srv.hist,favRevSt:srv.favRevSt,homeRevSt:srv.homeRevSt});
+    PROG_STATE_FIELDS.forEach(k=>{S[k]=srv[k];});
     saveStateCache();saveFail(false);if(V.tab==="home"&&!V.screen)safeRender();
   }).catch(err=>{console.warn(err);pendingTx.push({kind:"tx",mut,key});saveFail(true);});
 }
@@ -592,11 +577,13 @@ function commitFinish(exRaw){
       return {alreadyDone:true,srv,existing:attSn.exists?attSn.data():null};
     }
     applyFinish(srv,exCopy);ap.push(key);tx.set(attRef,exCopy);if(scRef)tx.set(scRef,scoreDoc(exCopy));
-    tx.set(userRef,{state:{seen:srv.seen,wrong:srv.wrong,st:srv.st,hist:srv.hist,favRevSt:srv.favRevSt,homeRevSt:srv.homeRevSt,exams:remExams,runMap},applied:ap.slice(-300),updated:Date.now(),lastActive:Date.now(),online:true},{mergeFields:["state.seen","state.wrong","state.st","state.hist","state.favRevSt","state.homeRevSt","state.exams","state.runMap","applied","updated","lastActive","online"]});
+    const stP={exams:remExams,runMap},mF=["state.exams","state.runMap","applied","updated","lastActive","online"];
+    PROG_STATE_FIELDS.forEach(k=>{stP[k]=srv[k];mF.push("state."+k);});
+    tx.set(userRef,{state:stP,applied:ap.slice(-300),updated:Date.now(),lastActive:Date.now(),online:true},{mergeFields:mF});
     return {alreadyDone:false,srv,ap:ap.slice(-300)};
   })).then(res=>{
     finishingCount=Math.max(0,finishingCount-1);if(!res||UID!==u)return;
-    const srv=res.srv;Object.assign(S,{seen:srv.seen,wrong:srv.wrong,st:srv.st,hist:srv.hist,favRevSt:srv.favRevSt,homeRevSt:srv.homeRevSt});
+    const srv=res.srv;PROG_STATE_FIELDS.forEach(k=>{S[k]=srv[k];});
     if(res.ap)APPLIED=res.ap;S.exams=runningExamsOnly(S.exams).filter(x=>x.id!==exCopy.id);removeRunLocal(exCopy.id);
     d.collection("users").doc(u).collection("drafts").doc(exCopy.id).delete().catch(()=>{});
     if(res.alreadyDone){
@@ -753,14 +740,11 @@ function loadUserTrash(uid){
 }
 function syncUserProgAfterAttChange(uid){
   const uRef=DB.collection("users").doc(uid);
-  return uRef.collection("attempts").get().then(snap=>{
-    const active=[],all=[];snap.forEach(d=>{const dat=d.data();if(dat){all.push(dat);if(!dat.deletedAt&&!dat.mtTrashedAt)active.push(dat);}});
-    const prog=computeProgressFromAttempts(active);
-    return DB.runTransaction(tx=>tx.get(uRef).then(sn=>{
-      const srv=normalize((sn.data()||{}).state);
-      tx.update(uRef,{"state.seen":prog.seen,"state.wrong":prog.wrong,"state.st":prog.st,"state.hist":prog.hist,"state.favRevSt":prog.favRevSt,"state.homeRevSt":prog.homeRevSt,updated:Date.now()});
-      return {prog,active,all,srv};
-    }));
+  return Promise.all([uRef.get(),uRef.collection("attempts").get()]).then(res=>{
+    const srvSt=normalize(res[0].exists?(res[0].data()||{}).state:{}),active=[],all=[];
+    res[1].forEach(d=>{const dat=d.data();if(dat){all.push(dat);if(!dat.deletedAt&&!dat.mtTrashedAt)active.push(dat);}});
+    const prog=computeProgressFromAttempts(active,srvSt);
+    return uRef.update(Object.assign(progUpdPayload(prog),{updated:Date.now()})).then(()=>({prog,active,all,srv:srvSt}));
   });
 }
 function moveAttemptToTrash(uid,ex,byRole){
@@ -909,7 +893,7 @@ function authScreen(){
     '<button class="btn alt" id="'+(isLogin?'toSignup':'toLogin')+'">'+(isLogin?'নতুন অ্যাকাউন্ট খুলুন':'আগে থেকে অ্যাকাউন্ট আছে, লগইন করুন')+'</button></div>';
 }
 
-/* ===== ৭. টপিক ট্রি, ফিল্টার ও রিভিশন পিকার ===== */
+/* ===== ৭. টপিক ট্রি, Season ফিল্টার ও রিভিশন পিকার ===== */
 const COLL=(()=>{try{return new Intl.Collator(["bn","en"],{numeric:true,sensitivity:"base"});}catch(e){return {compare:(a,b)=>a<b?-1:(a>b?1:0)};}})();
 const SUBJ_ORDER=["বাংলা","English","সাধারণ জ্ঞান","গণিত"];
 const STU_SORT_OPTS=[["default","ডিফল্ট"],["az","নাম অনুযায়ী (A→Z)"],["new","নতুন MCQ বেশি থেকে কম"],["weak","দুর্বল টপিক আগে"]];
@@ -949,14 +933,15 @@ function parseMcqFilter(str){
   return any?{ids,ranges}:null;
 }
 function mcqMatch(f,x,anyPrefix){const id=String(x.id).toLowerCase();if(f.ids[id])return true;const m=id.match(/^(.*?)(\d+)$/);if(!m)return false;const n=+m[2];if(anyPrefix&&f.ids[String(n)])return true;return f.ranges.some(r=>((anyPrefix&&!r.p)||r.p===m[1])&&n>=r.lo&&n<=r.hi);}
-function matchF(x,mf){const c=V.cfg;if(mf===undefined)mf=parseMcqFilter(c.mcq);if(c.inst&&insts.includes(c.inst)&&x.i!==c.inst)return false;if(mf&&!mcqMatch(mf,x))return false;return true;}
 function reservedIds(){const r={};S.exams.forEach(x=>{if(x.status!=="done")(x.ids||[]).forEach(id=>{r[id]=1;});});return r;}
+function homeMatchQ(x,mf,rsv,revSeen,revWr,pMode){
+  if(mf&&!mcqMatch(mf,x))return false;if(V.cfg.inst&&insts.includes(V.cfg.inst)&&x.i!==V.cfg.inst)return false;
+  if(rsv[x.id])return false;
+  if(pMode==="new")return !revSeen[x.id];if(pMode==="wrong")return !!revWr[x.id];return true;
+}
 function pool(){
-  const c=V.cfg,mf=parseMcqFilter(c.mcq),rsv=reservedIds();
-  return Q.filter(x=>{
-    if(!c.topics[x.s+"||"+x.t])return false;if(mf&&!mcqMatch(mf,x))return false;if(c.inst&&insts.includes(c.inst)&&x.i!==c.inst)return false;
-    if(c.pool==="new")return !S.seen[x.id]&&!rsv[x.id];if(c.pool==="wrong")return !!S.wrong[x.id];return true;
-  });
+  const c=V.cfg,mf=parseMcqFilter(c.mcq),rsv=reservedIds(),revId=curRevId("home"),revSeen=getRevMap("home",revId),revWr=getRevWrongMap("home",revId);
+  return Q.filter(x=>!!c.topics[x.s+"||"+x.t]&&homeMatchQ(x,mf,rsv,revSeen,revWr,c.pool||"new"));
 }
 function weightedPick(list,n){
   const groups={};list.forEach(x=>{(groups[x.s+"||"+x.t]=groups[x.s+"||"+x.t]||[]).push(x);});
@@ -980,26 +965,19 @@ function planSubPick(p,subNMap,reqN){
   const reqTot=Math.max(1,Math.floor(+reqN||1)),autoTake=autoSubs.length?Math.min(Math.max(0,reqTot-custTot),autoPool.length):0;
   return {custSubs,autoPool,autoTake,total:custTot+autoTake,bySub,autoSubs};
 }
-function pickFromPool(qs,take,rand,revScope,revId){
-  if(take<=0||!qs.length)return [];
-  if(!revScope)return rand?weightedPick(qs,take):qs.slice(0,take);
-  const revMap=getRevMap(revScope,revId),unseen=qs.filter(x=>!revMap[x.id]);
-  if(unseen.length>=take){const p1=rand?weightedPick(unseen,take):unseen.slice(0,take);p1.forEach(x=>setRevSeen(revScope,revId,x.id,true));return p1;}
-  const unseenIds={};unseen.forEach(x=>{unseenIds[x.id]=1;});
-  const rest=qs.filter(x=>!unseenIds[x.id]);
-  qs.forEach(x=>setRevSeen(revScope,revId,x.id,false));
-  unseen.forEach(x=>setRevSeen(revScope,revId,x.id,true));
-  const need=Math.min(take-unseen.length,rest.length),p2=need>0?(rand?weightedPick(rest,need):rest.slice(0,need)):[];
-  p2.forEach(x=>setRevSeen(revScope,revId,x.id,true));
-  return unseen.concat(p2);
+function pickFromPool(qs,take,rand){
+  const tk=Math.min(Math.max(0,take),qs.length);if(tk<=0)return [];
+  return rand?weightedPick(qs,tk):qs.slice(0,tk);
 }
 function homeStartText(p){
-  const c=V.cfg;if(!p.length)return Object.keys(c.topics).some(k=>c.topics[k])?'এই ফিল্টারে কোনো প্রশ্ন নেই':'টপিক বেছে নিন';
-  const estN=planSubPick(p,c.subN,c.n).total,rTxt=c.pool==="round"?(' · Rev '+bn(curRevId("home"))):'';
-  return 'পরীক্ষা শুরু করুন ('+bn(estN)+'টি'+rTxt+(c.timer?' · '+fmtSec(estN*SEC_PER_Q):'')+')';
+  const c=V.cfg,pMode=c.pool||"new";
+  if(!Object.keys(c.topics).some(k=>c.topics[k]))return 'টপিক বেছে নিন';
+  if(!p.length)return pMode==="new"?'এই Revision-এ আর নতুন প্রশ্ন নেই (+ নতুন চাপুন)':(pMode==="wrong"?'এই Revision-এ কোনো ভুল প্রশ্ন বাকি নেই':'এই ফিল্টারে কোনো প্রশ্ন নেই');
+  const estN=planSubPick(p,c.subN,c.n).total;
+  return 'পরীক্ষা শুরু করুন ('+bn(estN)+'টি'+(c.timer?' · '+fmtSec(estN*SEC_PER_Q):'')+')';
 }
 function homeLiveSummaryHtml(p){
-  const c=V.cfg;if(!p.length)return '<div>টপিক বাছাই করলে বিষয় বণ্টন, নতুন প্রশ্ন ও কঠিনতার অনুপাত দেখাবে।</div>';
+  const c=V.cfg;if(!p.length)return '<div>টপিক বাছাই করলে বিষয় বণ্টন, বাকি প্রশ্ন ও কঠিনতার অনুপাত দেখাবে।</div>';
   const pl=planSubPick(p,c.subN,c.n),subCounts={},subsOrder=[];
   pl.custSubs.forEach(cs=>{subCounts[cs.s]=cs.take;});
   if(pl.autoTake>0&&pl.autoPool.length){
@@ -1008,32 +986,37 @@ function homeLiveSummaryHtml(p){
     if(rem>0)pl.autoSubs.forEach(s=>{const avail=pl.bySub[s].length,cur=subCounts[s]||0;if(rem>0&&cur<avail){const add=Math.min(rem,avail-cur);subCounts[s]=cur+add;rem-=add;}});
   }
   Object.keys(subCounts).sort((a,b)=>subjRank(a)-subjRank(b)).forEach(s=>{if(subCounts[s]>0)subsOrder.push(esc(s)+' <b>'+bn(subCounts[s])+'</b>');});
-  let nw=0,ez=0,md=0,hd=0;p.forEach(x=>{if(!S.seen[x.id])nw++;const d=x.diff||"easy";if(d==="hard")hd++;else if(d==="medium")md++;else ez++;});
+  const revSeen=getRevMap("home",curRevId("home"));let nw=0,ez=0,md=0,hd=0;
+  p.forEach(x=>{if(!revSeen[x.id])nw++;const d=x.diff||"easy";if(d==="hard")hd++;else if(d==="medium")md++;else ez++;});
   const tot=p.length,ezP=Math.round(ez/tot*100),mdP=Math.round(md/tot*100),hdP=Math.max(0,100-ezP-mdP);
-  return '<div>📚 বণ্টন ('+bn(pl.total)+'টি): '+(subsOrder.length?subsOrder.join(' · '):'–')+'</div><div>✨ নতুন: <b>'+bn(nw)+'</b>/'+bn(tot)+' · কঠিনতা: 🟢 '+bn(ezP)+'% · 🟡 '+bn(mdP)+'% · 🔴 '+bn(hdP)+'%</div>';
+  return '<div>📚 বণ্টন ('+bn(pl.total)+'টি): '+(subsOrder.length?subsOrder.join(' · '):'–')+'</div><div>✨ এই সিজনে নতুন: <b>'+bn(nw)+'</b>/'+bn(tot)+' · কঠিনতা: 🟢 '+bn(ezP)+'% · 🟡 '+bn(mdP)+'% · 🔴 '+bn(hdP)+'%</div>';
 }
 function pickHomeIds(p){
-  const c=V.cfg,useRev=c.pool==="round",revId=curRevId("home"),pl=planSubPick(p,c.subN,c.n),rand=c.order==="rand",mode=c.mode||"subject";let picked=[];
-  pl.custSubs.forEach(cs=>{picked=picked.concat(pickFromPool(cs.qs,cs.take,rand,useRev?"home":null,revId));});
-  if(pl.autoTake>0)picked=picked.concat(pickFromPool(pl.autoPool,pl.autoTake,rand,useRev?"home":null,revId));
-  if(useRev)flushPendingFavs(false);
+  const c=V.cfg,pl=planSubPick(p,c.subN,c.n),rand=c.order==="rand",mode=c.mode||"subject";let picked=[];
+  pl.custSubs.forEach(cs=>{picked=picked.concat(pickFromPool(cs.qs,cs.take,rand));});
+  if(pl.autoTake>0)picked=picked.concat(pickFromPool(pl.autoPool,pl.autoTake,rand));
   if(rand&&mode!=="subject")picked=shuffle(picked);
   return orderIds(picked.map(x=>x.id),mode);
 }
+function favMatchQ(x,fDiff,rsv,revSeen,revWr,fp){
+  if(!matchFav(x,fDiff)||rsv[x.id])return false;
+  if(fp==="new")return !revSeen[x.id];if(fp==="wrong")return !!revWr[x.id];return true;
+}
 function favMatchedPool(){
-  let fDiff=V.favDiffFilter||"fav";const fp=V.cfg.favPool||"round";if(fDiff==="all")fDiff="fav";
-  return Q.filter(x=>matchFav(x,fDiff)&&(fp!=="wrong"||!!S.wrong[x.id])&&lsOn("fav",x.s+"||"+x.t));
+  let fDiff=V.favDiffFilter||"fav";const fp=V.cfg.favPool||"new";if(fDiff==="all")fDiff="fav";
+  const rsv=reservedIds(),revId=curRevId("fav"),revSeen=getRevMap("fav",revId),revWr=getRevWrongMap("fav",revId);
+  return Q.filter(x=>favMatchQ(x,fDiff,rsv,revSeen,revWr,fp)&&lsOn("fav",x.s+"||"+x.t));
 }
 function favStartText(pFav){
-  const c=V.cfg;if(!pFav.length)return 'এগুলো দিয়ে পরীক্ষা শুরু করুন';
-  const estN=planSubPick(pFav,c.favSubN,c.favN).total,rTxt=(c.favPool||"round")==="round"?(' · Rev '+bn(curRevId("fav"))):'';
-  return 'এগুলো দিয়ে পরীক্ষা শুরু করুন ('+bn(estN)+'টি'+rTxt+(c.timer?' · '+fmtSec(estN*SEC_PER_Q):'')+')';
+  const c=V.cfg,fp=c.favPool||"new";
+  if(!pFav.length)return fp==="new"?'এই Revision-এ আর নতুন পছন্দের প্রশ্ন নেই (+ নতুন চাপুন)':(fp==="wrong"?'এই Revision-এ কোনো ভুল পছন্দের প্রশ্ন নেই':'এই ফিল্টারে কোনো প্রশ্ন নেই');
+  const estN=planSubPick(pFav,c.favSubN,c.favN).total;
+  return 'এগুলো দিয়ে পরীক্ষা শুরু করুন ('+bn(estN)+'টি'+(c.timer?' · '+fmtSec(estN*SEC_PER_Q):'')+')';
 }
 function pickFavIds(pFav){
-  const c=V.cfg,useRev=(c.favPool||"round")==="round",revId=curRevId("fav"),pl=planSubPick(pFav,c.favSubN,c.favN),rand=(c.favOrder||"rand")==="rand",mode=c.favMode||"subject";let picked=[];
-  pl.custSubs.forEach(cs=>{picked=picked.concat(pickFromPool(cs.qs,cs.take,rand,useRev?"fav":null,revId));});
-  if(pl.autoTake>0)picked=picked.concat(pickFromPool(pl.autoPool,pl.autoTake,rand,useRev?"fav":null,revId));
-  if(useRev)flushPendingFavs(false);
+  const c=V.cfg,pl=planSubPick(pFav,c.favSubN,c.favN),rand=(c.favOrder||"rand")==="rand",mode=c.favMode||"subject";let picked=[];
+  pl.custSubs.forEach(cs=>{picked=picked.concat(pickFromPool(cs.qs,cs.take,rand));});
+  if(pl.autoTake>0)picked=picked.concat(pickFromPool(pl.autoPool,pl.autoTake,rand));
   if(rand&&mode!=="subject")picked=shuffle(picked);
   return orderIds(picked.map(x=>x.id),mode);
 }
@@ -1199,28 +1182,23 @@ function exportExamPptx(ex){
   if(!qs.length){alert(S.lang==="bn"?"কোনো প্রশ্ন পাওয়া যায়নি।":"No questions found.");return;}
   const pptx=new PptxGenJS();pptx.layout="LAYOUT_16x9";pptx.title=ex.name||"Corui Academy";
   for(let i=0;i<qs.length;i+=2){
-    const pair=qs.slice(i,i+2),slide=pptx.addSlide(),runs=[],noteParts=[];let totChars=0;
+    const pair=qs.slice(i,i+2),slide=pptx.addSlide(),runs=[],noteParts=[];
     pair.forEach((q,pi)=>{
       const src=srcOf(q),qHead="Q "+q.id+". "+q.q+(src?" ("+src+")":"");
-      totChars+=qHead.length+q.o.join("").length;
-      if(pi>0)runs.push({text:"",options:{breakLine:true,fontSize:7}});
-      runs.push({text:qHead,options:{bold:true,color:"1B2340",breakLine:true}});
-      q.o.forEach((o,k)=>{runs.push({text:L[k]+") "+o,options:{bold:false,color:"2B3350",breakLine:!(pi===pair.length-1&&k===q.o.length-1)}});});
+      if(pi>0)runs.push({text:"",options:{breakLine:true,fontSize:14}});
+      runs.push({text:qHead,options:{bold:false,color:"1B2340",breakLine:true}});
+      q.o.forEach((o,k)=>{runs.push({text:L[k]+") "+o,options:{bold:false,color:"1B2340",breakLine:!(pi===pair.length-1&&k===q.o.length-1)}});});
       const rawExp=composeExplText(q).replace(/^Question-\s*\([^\r\n]*\)\r?\n?/i,"").trim();
       noteParts.push("(Q "+q.id+" - "+tlabel(q.t)+")\nAnswer: "+L[q.a]+(rawExp?"\n"+rawExp:""));
     });
-    const fSz=totChars>1100?10:(totChars>750?11.5:13.5);
     slide.background={color:"F3F5F9"};
-    slide.addText(runs,{shape:pptx.ShapeType.roundRect,x:0.35,y:0.28,w:9.3,h:5.06,fill:{color:"FFFFFF"},line:{color:"DCE1EE",pt:1.5},rectRadius:0.06,valign:"top",margin:[10,14,10,14],fontFace:"Hind Siliguri",fontSize:fSz,paraSpaceAfter:3});
+    slide.addText(runs,{shape:pptx.ShapeType.roundRect,x:0.35,y:0.28,w:9.3,h:5.06,fill:{color:"FFFFFF"},line:{color:"DCE1EE",pt:1.5},rectRadius:0.06,valign:"top",margin:[10,14,10,14],fontFace:"Times New Roman",fontSize:28,bold:false,paraSpaceAfter:3});
     slide.addNotes(noteParts.join("\n\n--------------------------------\n\n"));
   }
   const fname=(ex.name||"Corui_Slides").replace(/[\\/:*?"<>|]/g,"_").slice(0,60)+".pptx";
   pptx.writeFile({fileName:fname}).catch(err=>alert("স্লাইড ডাউনলোড হয়নি: "+err.message));
 }
-function mtAsExamObj(mt){
-  if(!mt)return null;
-  return {id:mt.id,name:mt.title,ids:mtOrderIds((mt.qids||[]).filter(id=>!!BY[id]),mt.subjOrder),dur:mt.dur,neg:mt.neg!=null?mt.neg:NEG,at:mt.startAt||mt.createdAt,mode:"subject"};
-}
+function mtAsExamObj(mt){return mt?{id:mt.id,name:mt.title,ids:mtOrderIds((mt.qids||[]).filter(id=>!!BY[id]),mt.subjOrder),dur:mt.dur,neg:mt.neg!=null?mt.neg:NEG,at:mt.startAt||mt.createdAt,mode:"subject"}:null;}
 function snap(){
   return {
     tab:V.tab,screen:V.screen||null,exid:V.ex?V.ex.id:null,list:V.list||null,title:V.title||"",filter:V.filter||"all",favDiffFilter:V.favDiffFilter||"fav",
@@ -1254,7 +1232,7 @@ function nav(){
   if(ADMIN)T.push(["admin","ড্যাশবোর্ড"],["users","ব্যবহারকারী"]);
   document.getElementById("nav").innerHTML=T.map(x=>'<button data-tab="'+x[0]+'"'+(V.tab===x[0]?' aria-current="page"':'')+'>'+x[1]+'</button>').join("");
 }
-/* ===== ১০. ইউজার স্ক্রিন (হোম + Revision, পছন্দ, পরীক্ষা, ট্র্যাশ, ফলাফল, অগ্রগতি) ===== */
+/* ===== ১০. ইউজার স্ক্রিন (হোম + Season Revision, পছন্দ, পরীক্ষা, ট্র্যাশ, ফলাফল, অগ্রগতি) ===== */
 function homeMatches(){
   const txt=(V.homeQ||"").trim().toLowerCase();if(!txt)return [];
   return Q.filter(x=>(x.q+" "+x.o.join(" ")+" "+x.t+" "+x.s+" "+(x.i||"")+" "+(x.y||"")+" "+(x.bn||"")+" "+(x.e||"")).toLowerCase().includes(txt));
@@ -1293,43 +1271,46 @@ function runBanner(){
   return '<div class="panel" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1">চলমান পরীক্ষা: <b>'+esc(x.name)+'</b> ('+bn(n)+'/'+bn(x.ids.length)+tInf+')</span><button class="btn sm" data-act="resume" data-exid="'+x.id+'">চালিয়ে যান</button></div>';
 }
 const isOn=(kind,key)=>kind?lsOn(kind,key):!!V.cfg.topics[key];
-function groupHead(s,g,T,kind){
+function groupHead(s,g,T,kind,matchFn){
   const keys=Object.keys(T[s][g]).map(t=>s+"||"+t),all=keys.every(k=>isOn(kind,k));let qs=[];
   Object.keys(T[s][g]).forEach(t=>{qs=qs.concat(T[s][g][t]);});
-  const info=kind?'<small style="margin-left:auto;color:var(--muted);font-weight:400">'+bn(qs.length)+'টি</small>':'<small style="margin-left:auto;color:var(--muted);font-weight:400">মোট '+bn(qs.length)+'টি, নতুন '+bn(qs.filter(x=>!S.seen[x.id]).length)+'টি</small>';
+  const mCnt=matchFn?qs.filter(matchFn).length:qs.length;
+  const info='<small style="margin-left:auto;color:var(--muted);font-weight:400">মোট '+bn(qs.length)+'টি · মিলেছে '+bn(mCnt)+'টি</small>';
   return '<label class="sub" style="margin:10px 0 2px"><input type="checkbox"'+(kind?' data-lkind="'+kind+'" data-lgrp="'+esc(s+"||"+g)+'"':' data-grp="'+esc(s+"||"+g)+'"')+(all?" checked":"")+'><span>'+esc(g)+'</span>'+info+'</label>';
 }
-function revisionBoxHtml(scope,poolList){
-  const k=REV_KEYS[scope],revId=curRevId(scope),revs=availableRevs(scope),revMap=getRevMap(scope,revId),stMap=S[k.st]||{};
-  const roundLeft=poolList.filter(x=>!revMap[x.id]).length,curSt=stMap[revId],curTot=curSt?(curSt[0]+curSt[1]):0,curPct=curTot?Math.round(curSt[0]/curTot*100):null;
+function revisionBoxHtml(scope,allPool){
+  const k=REV_KEYS[scope],revId=curRevId(scope),revs=availableRevs(scope),revMap=getRevMap(scope,revId),wrMap=getRevWrongMap(scope,revId),stMap=S[k.st]||{};
+  const roundLeft=allPool.filter(x=>!revMap[x.id]).length,wrCnt=allPool.filter(x=>!!wrMap[x.id]).length;
+  const curSt=stMap[revId],curTot=curSt?(curSt[0]+curSt[1]):0,curPct=curTot?Math.round(curSt[0]/curTot*100):null;
   const opts=revs.map(r=>{const rs=stMap[r],rt=rs?(rs[0]+rs[1]):0,rp=rt?(' ('+bn(Math.round(rs[0]/rt*100))+'%)'):'';return '<option value="'+esc(r)+'"'+(r===revId?' selected':'')+'>Revision '+bn(r)+rp+'</option>';}).join('');
   const comp=revs.filter(r=>stMap[r]&&(stMap[r][0]+stMap[r][1])>0).map(r=>'<span'+(r===revId?' style="font-weight:700;color:var(--ink)"':'')+'>Rev '+bn(r)+': '+bn(Math.round(stMap[r][0]/(stMap[r][0]+stMap[r][1])*100))+'%</span>').join(' · ');
-  let h='<div class="rev-box"><div class="row mb-6" style="gap:6px"><label style="flex:1">রিভিশন নির্বাচন</label><select data-cfg="'+k.cfg+'" style="min-width:130px">'+opts+'</select><button type="button" class="btn alt sm" data-act="new-rev" data-scope="'+scope+'">+ নতুন</button></div>';
-  if(poolList.length)h+='<div class="meta" style="margin:4px 0 0">Revision '+bn(revId)+'-এ বাকি: <b>'+bn(roundLeft)+' / '+bn(poolList.length)+'টি</b></div>';
-  h+='<div class="meta" style="margin:4px 0 0">Revision '+bn(revId)+' নির্ভুলতা: '+(curPct!==null?('<b>'+bn(curPct)+'%</b> (সঠিক '+bn(curSt[0])+' · ভুল '+bn(curSt[1])+')'):'এখনো পরীক্ষা দেওয়া হয়নি')+'</div>';
+  let h='<div class="rev-box"><div class="row mb-6" style="gap:6px"><label style="flex:1;color:var(--ink);font-weight:600">সিজন (Revision)</label><select data-cfg="'+k.cfg+'" style="min-width:130px">'+opts+'</select><button type="button" class="btn alt sm" data-act="new-rev" data-scope="'+scope+'">+ নতুন</button></div>';
+  if(allPool.length)h+='<div class="meta" style="margin:2px 0 0">Revision '+bn(revId)+'-এ বাকি: <b>'+bn(roundLeft)+' / '+bn(allPool.length)+'টি</b> · বর্তমান ভুল: <b>'+bn(wrCnt)+'টি</b></div>';
+  h+='<div class="meta" style="margin:3px 0 0">Revision '+bn(revId)+' নির্ভুলতা: '+(curPct!==null?('<b>'+bn(curPct)+'%</b> (সঠিক '+bn(curSt[0])+' · ভুল '+bn(curSt[1])+')'):'এখনো পরীক্ষা দেওয়া হয়নি')+'</div>';
   if(comp)h+='<div class="meta" style="margin:3px 0 0;font-size:13px">সব রিভিশন: '+comp+'</div>';
   return h+'</div>';
 }
 function home(){
-  const c=V.cfg,T=groupTree(),p=pool(),mfH=parseMcqFilter(c.mcq),rsvH=reservedIds();
+  const c=V.cfg,T=groupTree(),p=pool(),mfH=parseMcqFilter(c.mcq),rsvH=reservedIds(),revId=curRevId("home"),revSeen=getRevMap("home",revId),revWr=getRevWrongMap("home",revId),pMode=c.pool||"new";
+  const mFn=x=>homeMatchQ(x,mfH,rsvH,revSeen,revWr,pMode);
   const thLabel=(S.theme==="dark")?"☀️ লাইট":(S.theme==="light"?"🌙 ডার্ক":"🌓 অটো"),totNotif=(V.pendingCnt||0)+(V.mtRestCnt||0);
   const notifBtn=ADMIN?'<button class="btn alt sm notif-btn" data-act="go-reqs" aria-label="সংশোধন অনুরোধ">🔔<span id="home-notif-cnt" class="notif-cnt" style="'+(totNotif?'':'display:none')+'">'+bn(totNotif)+'</span></button>':'';
   let h='<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px"><h1 class="m-0">Corui Academy</h1><div style="display:flex;gap:6px;align-items:center">'+notifBtn+'<button class="btn alt sm" data-act="theme">'+thLabel+'</button><button class="btn alt sm" data-act="lang">'+((S.lang||"en")==="bn"?"English":"বাংলা")+'</button></div></div>';
   h+=liveMTBanner()+runBanner();
   h+='<div class="panel"><div class="row" style="margin-bottom:4px"><label><b>সব প্রশ্ন থেকে খুঁজুন</b></label></div><input type="text" id="home-q" placeholder="প্রশ্ন, অপশন, প্রতিষ্ঠান বা টপিক লিখে খুঁজুন…" value="'+esc(V.homeQ||"")+'"></div><div id="home-search-res"></div>';
-  h+='<div class="panel"><div class="row"><label>পরীক্ষার নাম</label><input type="text" id="exname" placeholder="যেমন: Verb Test 1" value="'+esc(V.draft.exname||"")+'"></div>';
-  h+='<div class="row"><label>কোন প্রশ্ন আসবে</label><select data-cfg="pool"><option value="new"'+(c.pool==="new"?" selected":"")+'>শুধু নতুন (এখনো দেওয়া হয়নি)</option><option value="round"'+(c.pool==="round"?" selected":"")+'>রিভিশন মোড (পুনরাবৃত্তি ছাড়া)</option><option value="all"'+(c.pool==="all"?" selected":"")+'>সব প্রশ্ন</option><option value="wrong"'+(c.pool==="wrong"?" selected":"")+'>আগে ভুল করা</option></select></div>';
-  if(c.pool==="round")h+=revisionBoxHtml("home",p);
+  h+='<div class="panel">'+revisionBoxHtml("home",Q);
+  h+='<div class="row"><label>পরীক্ষার নাম</label><input type="text" id="exname" placeholder="যেমন: Verb Test 1" value="'+esc(V.draft.exname||"")+'"></div>';
+  h+='<div class="row"><label>কোন প্রশ্ন আসবে</label><select data-cfg="pool"><option value="new"'+(pMode==="new"?" selected":"")+'>শুধু নতুন (এই Revision-এ)</option><option value="wrong"'+(pMode==="wrong"?" selected":"")+'>ভুল করা (এই Revision-এ)</option><option value="all"'+(pMode==="all"?" selected":"")+'>সব প্রশ্ন</option></select></div>';
   h+='<div class="row"><label>প্রশ্ন সংখ্যা (সর্বোচ্চ '+bn(p.length)+')</label><input type="number" min="1" data-cfg="n" value="'+c.n+'"></div>';
-  h+='<button type="button" class="btn alt sm" data-act="toggle-home-adv" aria-expanded="'+(V.homeAdv?'true':'false')+'" style="width:100%;margin:4px 0 6px;display:flex;justify-content:space-between;align-items:center"><span>⚙️ আরও সেটিংস (Advanced Settings)</span><span>'+(V.homeAdv?'▲':'▼')+'</span></button>';
-  h+='<div id="home-adv-wrap" style="display:'+(V.homeAdv?'block':'none')+';padding-top:4px;border-top:1px solid var(--line)">';
+  h+='<button type="button" class="btn alt sm adv-btn'+(V.homeAdv?' open':'')+'" data-act="toggle-home-adv" aria-expanded="'+(V.homeAdv?'true':'false')+'"><span>⚙️ আরও সেটিংস (Advanced Settings)</span><span>'+(V.homeAdv?'▲':'▼')+'</span></button>';
+  h+='<div id="home-adv-wrap" class="adv-box" style="display:'+(V.homeAdv?'block':'none')+'">';
   h+='<div class="row"><label>প্রতিষ্ঠান / সোর্স</label><select data-cfg="inst"><option value="">সব</option>'+insts.map(x=>'<option'+(c.inst===x?" selected":"")+'>'+esc(x)+'</option>').join("")+'</select></div>';
   h+='<div class="row"><label>MCQ id/range</label><input type="text" data-cfg="mcq" placeholder="যেমন: q12, q20-q40 (ফাঁকা = সব)" value="'+esc(c.mcq||"")+'"></div>';
   h+='<div class="row"><label>প্রশ্নের ক্রম</label><select data-cfg="mode"><option value="subject"'+((c.mode||"subject")==="subject"?" selected":"")+'>বিষয় অনুযায়ী (বাংলা → English → GK → Math)</option><option value="mixed"'+(c.mode==="mixed"?" selected":"")+'>মিশ্র</option></select></div>';
   h+='<div class="row"><label>ক্রম</label><select data-cfg="order"><option value="rand"'+(c.order==="rand"?" selected":"")+'>র‍্যান্ডম</option><option value="serial"'+(c.order==="serial"?" selected":"")+'>সিরিয়াল</option></select></div>';
   h+='<div class="row"><label>উত্তর কখন দেখাবে</label><select data-cfg="reveal"><option value="instant"'+(c.reveal==="instant"?" selected":"")+'>প্রতিটা প্রশ্নের পরপরই</option><option value="end"'+(c.reveal==="end"?" selected":"")+'>পরীক্ষা শেষ করার পর</option></select></div>';
   h+='<div class="row"><label>টাইমার (প্রতি প্রশ্নে ৩০ সেকেন্ড)</label><input type="checkbox" data-cfg="timer"'+(c.timer?' checked':'')+'></div>';
-  h+='<div class="row"><label>পরীক্ষায় প্রশ্নের সাথে টপিক দেখাবে</label><input type="checkbox" data-cfg="showTopic"'+(c.showTopic?' checked':'')+'></div>';
+  h+='<div class="row m-0"><label>পরীক্ষায় প্রশ্নের সাথে টপিক দেখাবে</label><input type="checkbox" data-cfg="showTopic"'+(c.showTopic?' checked':'')+'></div>';
   h+='</div><button class="btn" id="start"'+(p.length?'':' disabled')+'>'+homeStartText(p)+'</button><div id="home-live-sum" class="home-sum">'+homeLiveSummaryHtml(p)+'</div></div>';
   h+='<div class="meta">টপিক বেছে নিন। প্রতিটি বিষয়ের পাশে চাইলে আলাদা প্রশ্ন সংখ্যা (অটো/কাস্টম) লিখতে পারেন। প্রতি ভুল উত্তরে '+bn(NEG)+' নম্বর কাটা যায়।</div>';
   if(!Q.length)return h+'<div class="panel meta">ডেটাবেস থেকে প্রশ্ন লোড হয়নি বা কোনো প্রশ্ন নেই।</div>';
@@ -1339,12 +1320,12 @@ function home(){
     const all=allT.every(t=>c.topics[s+"||"+t]),anySel=allT.some(t=>!!c.topics[s+"||"+t]),subMatch=p.filter(x=>x.s===s).length,subVal=(c.subN&&c.subN[s]!==undefined)?c.subN[s]:"",overMax=anySel&&subVal!==""&&(+subVal>subMatch);
     h+='<div class="panel"><div class="sub" style="flex-wrap:wrap;justify-content:space-between"><label style="display:flex;gap:10px;align-items:center;flex:1;min-width:120px;cursor:pointer"><input type="checkbox" data-sub="'+esc(s)+'"'+(all?" checked":"")+'><span>'+esc(s)+'</span></label><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><small style="color:var(--muted);font-weight:400">মিলেছে '+bn(subMatch)+'টি</small><input type="number" min="1" max="'+subMatch+'" data-subn="'+esc(s)+'" data-max="'+subMatch+'" value="'+esc(subVal)+'" placeholder="অটো" style="width:78px;padding:4px 6px"'+(!anySel?' disabled':'')+'><small data-subwarn="'+esc(s)+'" style="color:var(--bad);font-weight:600;display:'+(overMax?'inline':'none')+'">সর্বোচ্চ '+bn(subMatch)+'টি</small></div></div>';
     gs.forEach(g=>{
-      if(g!==s)h+=groupHead(s,g,T,null);
+      if(g!==s)h+=groupHead(s,g,T,null,mFn);
       sortTopics(Object.keys(T[s][g]),t=>T[s][g][t],c.topicSort||"default").forEach(t=>{
-        const qsAll=T[s][g][t],qs=qsAll.filter(x=>matchF(x,mfH)&&(c.pool==="new"?(!S.seen[x.id]&&!rsvH[x.id]):(c.pool==="wrong"?!!S.wrong[x.id]:true))),nw=qs.length;let accTxt="";
+        const qsAll=T[s][g][t],qs=qsAll.filter(mFn),nw=qs.length;let accTxt="";
         if((c.topicSort||"")==="weak"){const ts=topicStat(qs);if(ts.pct!==null)accTxt=' · নির্ভুলতা '+bn(ts.pct)+'%';}
-        const dis=(qs.length===0)||(c.pool==="new"&&nw===0);
-        h+='<label class="top"'+(dis?' style="opacity:.45"':'')+'><input type="checkbox" data-top="'+esc(s+"||"+t)+'"'+(c.topics[s+"||"+t]?" checked":"")+(dis?' disabled':'')+'><span>'+esc(tlabel(t))+'</span><small>মোট '+bn(qsAll.length)+'টি · মিলেছে '+bn(qs.length)+'টি'+accTxt+'</small></label>';
+        const dis=(nw===0);
+        h+='<label class="top"'+(dis?' style="opacity:.45"':'')+'><input type="checkbox" data-top="'+esc(s+"||"+t)+'"'+(c.topics[s+"||"+t]?" checked":"")+(dis?' disabled':'')+'><span>'+esc(tlabel(t))+'</span><small>মোট '+bn(qsAll.length)+'টি · মিলেছে '+bn(nw)+'টি'+accTxt+'</small></label>';
       });
     });
     h+='</div>';
@@ -1359,13 +1340,14 @@ function listTab(kind){
     const c=V.cfg;let fDiff=V.favDiffFilter||"fav";if(fDiff==="all")fDiff="fav";
     const favAll=[];let cFav=0,cEasy=0,cMed=0,cHard=0;
     Q.forEach(x=>{if(S.fav[x.id]){favAll.push(x);cFav++;const d=x.diff||"easy";if(d==="easy")cEasy++;else if(d==="medium")cMed++;else if(d==="hard")cHard++;}});
-    const pFav=favMatchedPool(),T=groupTree(favAll),fp=c.favPool||"round";
+    const pFav=favMatchedPool(),T=groupTree(favAll),fp=c.favPool||"new",rsv=reservedIds(),revId=curRevId("fav"),revSeen=getRevMap("fav",revId),revWr=getRevWrongMap("fav",revId);
+    const fDiffPool=favAll.filter(x=>matchFav(x,fDiff)),mFn=x=>favMatchQ(x,fDiff,rsv,revSeen,revWr,fp);
     const chips=[["fav","★ পছন্দ ("+bn(cFav)+")"],["easy","🟢 সহজ ("+bn(cEasy)+")"],["medium","🟡 মাঝারি ("+bn(cMed)+")"],["hard","🔴 কঠিন ("+bn(cHard)+")"]];
     let h='<h1>পছন্দের প্রশ্ন</h1><p class="meta">পছন্দের '+bn(cFav)+'টি · মিলেছে '+bn(pFav.length)+'টি</p>'+chipsHtml(chips,"favdiff","f",fDiff);
     if(!cFav)return h+'<div class="panel meta">প্রশ্নের পাশের ☆ চাপলে এখানে জমা হবে।</div>';
-    h+='<div class="panel"><div class="row"><label>পরীক্ষার নাম</label><input type="text" id="lname" placeholder="যেমন: ফেভারিট টেস্ট ১" value="'+esc(V.draft.lname||"")+'"></div>';
-    h+='<div class="row"><label>কোন প্রশ্ন আসবে</label><select data-cfg="favPool"><option value="round"'+(fp==="round"?" selected":"")+'>রিভিশন মোড (পুনরাবৃত্তি ছাড়া)</option><option value="wrong"'+(fp==="wrong"?" selected":"")+'>পছন্দের মধ্যে ভুলগুলো</option><option value="all"'+(fp==="all"?" selected":"")+'>সব পছন্দের প্রশ্ন</option></select></div>';
-    if(fp==="round")h+=revisionBoxHtml("fav",pFav);
+    h+='<div class="panel">'+revisionBoxHtml("fav",fDiffPool);
+    h+='<div class="row"><label>পরীক্ষার নাম</label><input type="text" id="lname" placeholder="যেমন: ফেভারিট টেস্ট ১" value="'+esc(V.draft.lname||"")+'"></div>';
+    h+='<div class="row"><label>কোন প্রশ্ন আসবে</label><select data-cfg="favPool"><option value="new"'+(fp==="new"?" selected":"")+'>শুধু নতুন (এই Revision-এ)</option><option value="wrong"'+(fp==="wrong"?" selected":"")+'>ভুল করা (এই Revision-এ)</option><option value="all"'+(fp==="all"?" selected":"")+'>সব পছন্দের প্রশ্ন</option></select></div>';
     h+='<div class="row"><label>প্রশ্ন সংখ্যা (সর্বোচ্চ '+bn(pFav.length)+')</label><input type="number" min="1" data-cfg="favN" value="'+(c.favN||20)+'"></div>';
     h+='<div class="row"><label>প্রশ্নের ক্রম</label><select data-cfg="favMode"><option value="subject"'+((c.favMode||"subject")==="subject"?" selected":"")+'>বিষয় অনুযায়ী (বাংলা → English → GK → Math)</option><option value="mixed"'+(c.favMode==="mixed"?" selected":"")+'>মিশ্র</option></select></div>';
     h+='<div class="row"><label>ক্রম</label><select data-cfg="favOrder"><option value="rand"'+((c.favOrder||"rand")==="rand"?" selected":"")+'>র‍্যান্ডম</option><option value="serial"'+(c.favOrder==="serial"?" selected":"")+'>সিরিয়াল</option></select></div>';
@@ -1377,9 +1359,9 @@ function listTab(kind){
       const allOn=keys.every(k=>lsOn("fav",k)),anyOn=keys.some(k=>lsOn("fav",k)),subMatch=pFav.filter(x=>x.s===s).length,subVal=(c.favSubN&&c.favSubN[s]!==undefined)?c.favSubN[s]:"",overMax=anyOn&&subVal!==""&&(+subVal>subMatch);
       h+='<div class="panel"><div class="sub" style="flex-wrap:wrap;justify-content:space-between"><label style="display:flex;gap:10px;align-items:center;flex:1;min-width:120px;cursor:pointer"><input type="checkbox" data-lkind="fav" data-lsub="'+esc(s)+'"'+(allOn?" checked":"")+'><span>'+esc(s)+'</span></label><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><small style="color:var(--muted);font-weight:400">মিলেছে '+bn(subMatch)+'টি</small><input type="number" min="1" max="'+subMatch+'" data-favsubn="'+esc(s)+'" data-max="'+subMatch+'" value="'+esc(subVal)+'" placeholder="অটো" style="width:78px;padding:4px 6px"'+(!anyOn?' disabled':'')+'><small data-favsubwarn="'+esc(s)+'" style="color:var(--bad);font-weight:600;display:'+(overMax?'inline':'none')+'">সর্বোচ্চ '+bn(subMatch)+'টি</small></div></div>';
       gs.forEach(g=>{
-        if(g!==s)h+=groupHead(s,g,T,"fav");
+        if(g!==s)h+=groupHead(s,g,T,"fav",mFn);
         sortTopics(Object.keys(T[s][g]),t=>T[s][g][t],c.topicSort||"default").forEach(t=>{
-          const key=s+"||"+t,qsAll=T[s][g][t],qsM=qsAll.filter(x=>matchFav(x,fDiff)&&(fp!=="wrong"||!!S.wrong[x.id])),dis=(qsM.length===0);
+          const key=s+"||"+t,qsAll=T[s][g][t],qsM=qsAll.filter(mFn),dis=(qsM.length===0);
           h+='<label class="top"'+(dis?' style="opacity:.45"':'')+'><input type="checkbox" data-lkind="fav" data-ltop="'+esc(key)+'"'+(lsOn("fav",key)&&!dis?" checked":"")+(dis?' disabled':'')+'><span>'+esc(tlabel(t))+'</span><small>মোট '+bn(qsAll.length)+'টি · মিলেছে '+bn(qsM.length)+'টি</small></label>';
         });
       });
@@ -1434,10 +1416,7 @@ function result(){
   if(sjL.length>1){h+='<div class="panel"><h3 class="mt-0 mb-6">বিষয়ভিত্তিক ফলাফল</h3>';sjL.forEach(s0=>{const m0=sjM[s0];h+='<div class="weak-row"><b>'+esc(s0)+'</b><span class="meta m-0" style="text-align:right">সঠিক '+bn(m0.c)+' · ভুল '+bn(m0.w)+' · স্কিপ '+bn(m0.sk)+' · নম্বর '+bn((m0.c-m0.w*exNeg).toFixed(2))+'/'+bn(m0.n)+'</span></div>';});h+='</div>';}
   h+='<div class="btn-row mb-10"><button class="btn alt sm" data-act="pdf-q" data-exid="'+V.ex.id+'">📄 PDF (প্রশ্ন)</button><button class="btn alt sm" data-act="pdf-a" data-exid="'+V.ex.id+'">📄 PDF (উত্তরসহ)</button><button class="btn alt sm" data-act="slide-ex" data-exid="'+V.ex.id+'">📊 Slide (.pptx)</button>';
   if(V.ex.mtId)h+='<button class="btn alt sm" data-act="mt-lb" data-mtid="'+V.ex.mtId+'">🏆 মেরিট লিস্ট</button>';
-  h+='</div>'+chipsHtml([["all","সব ("+bn(cats.all.length)+")"],["right","সঠিক ("+bn(cats.right.length)+")"],["wrong","ভুল ("+bn(cats.wrong.length)+")"],["skip","স্কিপ ("+bn(cats.skip.length)+")"]],"filter","filter",f).replace(/data-act="filter"/g,'');
-  h=h.replace(/data-filter="/g,'data-filter="');
-  // fix chip attribute for filter
-  h=h.replace(/data-act="filter" data-filter="/g,'data-filter="');
+  h+='</div><div class="chips mt-0">'+[["all","সব ("+bn(cats.all.length)+")"],["right","সঠিক ("+bn(cats.right.length)+")"],["wrong","ভুল ("+bn(cats.wrong.length)+")"],["skip","স্কিপ ("+bn(cats.skip.length)+")"]].map(x=>'<button class="chip" data-filter="'+x[0]+'" aria-pressed="'+(f===x[0])+'">'+x[1]+'</button>').join("")+'</div>';
   if(V.ex.bad.length&&!V.ex.mtId)h+='<button class="btn" id="redo">ভুল ও স্কিপগুলো আবার দিন</button>';
   h+='<button class="btn alt" id="home">ফিরে যান</button>';
   const list=cats[f]||[];if(!list.length)h+='<div class="panel" style="margin-top:12px">এই ফিল্টারে কোনো প্রশ্ন নেই।</div>';
@@ -2717,10 +2696,19 @@ const TR_PAIRS=[
   ["মুছে ফেলা পরীক্ষা ও মডেল টেস্ট এখান থেকে ফিরিয়ে আনুন →","Restore deleted exams and model tests from here →"],
   ["ছাত্রের ডিলিট করা পরীক্ষা ও মডেল টেস্ট দেখুন বা রিস্টোর করুন →","View or restore student's deleted exams and model tests →"],
   ["মুছে ফেলা পরীক্ষা ও মডেল টেস্ট এখানে ৭ দিন জমা থাকবে। ৭ দিন পর স্থায়ীভাবে মুছে যাবে।","Deleted exams & model tests stay here for 7 days, then get permanently removed."],
-  ["টপিক বাছাই করলে বিষয় বণ্টন, নতুন প্রশ্ন ও কঠিনতার অনুপাত দেখাবে।","Select topics to see subject split, new questions & difficulty ratio."],
+  ["টপিক বাছাই করলে বিষয় বণ্টন, বাকি প্রশ্ন ও কঠিনতার অনুপাত দেখাবে।","Select topics to see subject split, remaining questions & difficulty ratio."],
   ["শুধু মডেল টেস্টগুলোতে সর্বশেষ ভুল থাকা প্রশ্নসমূহ।","Questions currently wrong across your Model Tests."],
   ["শুধু মডেল টেস্টগুলোতে করা ভুল প্রশ্ন দেখুন →","View questions wrong in Model Tests →"],
   ["ক্লিক করে টপিক অনুযায়ী ভুল প্রশ্ন দেখুন →","Tap to view wrong questions by topic →"],
+  ["এই Revision-এ আর নতুন প্রশ্ন নেই (+ নতুন চাপুন)","No new questions left in this Revision (tap + New)"],
+  ["এই Revision-এ আর নতুন পছন্দের প্রশ্ন নেই (+ নতুন চাপুন)","No new favorite questions left in this Revision (tap + New)"],
+  ["এই Revision-এ কোনো ভুল প্রশ্ন বাকি নেই","No wrong questions left in this Revision"],
+  ["এই Revision-এ কোনো ভুল পছন্দের প্রশ্ন নেই","No wrong favorite questions left in this Revision"],
+  ["শুধু নতুন (এই Revision-এ)","New only (this Revision)"],
+  ["ভুল করা (এই Revision-এ)","Wrong (this Revision)"],
+  ["সিজন (Revision)","Season (Revision)"],
+  ["এই সিজনে নতুন:","New in Season:"],
+  ["বর্তমান ভুল:","Current wrong:"],
   ["আপনার উত্তর ও বাকি সময়","Your answers and remaining time"],
   ["নিরাপদে সেভ করা হয়েছে। কাজ শেষে আবার শুরু করতে পারবেন।","have been safely saved. You can resume when ready."],
   ["প্রশ্ন, অপশন, প্রতিষ্ঠান বা ব্যাখ্যায় ভুল থাকলে ঠিক করে অ্যাডমিনের কাছে পাঠান।","Fix mistakes in question, options, institution, or explanation and send to admin."],
@@ -2735,8 +2723,6 @@ const TR_PAIRS=[
   ["সঠিক উত্তর দিলে এখান থেকে সরে যাবে।","Answer correctly to remove it from here."],
   ["সঠিক উত্তর খালি অপশনে রাখা যাবে না।","Correct answer cannot point to an empty option."],
   ["মাঝখানের অপশন ফাঁকা রাখা যাবে না।","Middle options cannot be blank."],
-  ["রিভিশন মোড (পুনরাবৃত্তি ছাড়া)","Revision mode (no repeats)"],
-  ["রিভিশন নির্বাচন","Select Revision"],
   ["এখনো পরীক্ষা দেওয়া হয়নি","Not attempted yet"],
   ["এখনো কোনো মডেল টেস্টে অংশগ্রহণ করা হয়নি।","No Model Tests attempted yet."],
   ["এখনো কোনো টপিকে পরীক্ষা দেওয়া হয়নি।","No topics attempted yet."],
@@ -2762,9 +2748,7 @@ const TR_PAIRS=[
   ["টাইমার (প্রতি প্রশ্নে ৩০ সেকেন্ড)","Timer (30s per question)"],
   ["আপনার অগ্রগতি অ্যাকাউন্টে সেভ হচ্ছে।","Your progress is saved to your account."],
   ["যে টপিকে বেশি ভুল, সেটি উপরে।","Topics with the most mistakes come first."],
-  ["শুধু নতুন (এখনো দেওয়া হয়নি)","New only (not yet attempted)"],
   ["বিষয় অনুযায়ী (বাংলা → English → GK → Math)","By subject (Bangla → English → GK → Math)"],
-  ["পছন্দের মধ্যে ভুলগুলো","Wrong among favorites"],
   ["সব পছন্দের প্রশ্ন","All favorite questions"],
   ["কমপক্ষে ২টি অপশন লিখুন।","Enter at least 2 options."],
   ["এই ফিল্টারে কোনো প্রশ্ন নেই।","No questions for this filter."],
@@ -2850,7 +2834,6 @@ const TR_PAIRS=[
   ["ছাত্রের উত্তর","Student's answer"],
   ["পরীক্ষার নাম","Exam name"],
   ["উত্তর দেওয়া","Answered"],
-  ["আগে ভুল করা","Previously wrong"],
   ["উত্তরসহ দেখুন","View with answers"],
   ["বর্তমানে ভুল","currently wrong"],
   ["উত্তর লুকান","Hide answer"],
@@ -2901,7 +2884,6 @@ const TR_PAIRS=[
   ["নির্ভুল","Accuracy"],
   ["প্রশ্ন","Question"],
   ["বণ্টন","Split"],
-  ["নতুন:","New:"],
   ["কঠিনতা:","Difficulty:"],
   ["উত্তরসহ","With Answers"],
   ["সাজানো","Sort"],
@@ -3046,7 +3028,7 @@ app.addEventListener("click",e=>{
   const act=t.dataset.act;
   if(act==="toggle-home-adv"){
     V.homeAdv=!V.homeAdv;const advW=document.getElementById("home-adv-wrap");
-    if(advW){advW.style.display=V.homeAdv?"block":"none";t.setAttribute("aria-expanded",V.homeAdv?"true":"false");if(t.lastElementChild)t.lastElementChild.textContent=V.homeAdv?"▲":"▼";}else render();return;
+    if(advW){advW.style.display=V.homeAdv?"block":"none";t.classList.toggle("open",V.homeAdv);t.setAttribute("aria-expanded",V.homeAdv?"true":"false");if(t.lastElementChild)t.lastElementChild.textContent=V.homeAdv?"▲":"▼";}else render();return;
   }
   if(act==="progtab"){V.progTab=t.dataset.pt||"overall";return render();}
   if(act==="uprogtab"){V.usrProgTab=t.dataset.upt||"overall";return render();}
@@ -3054,7 +3036,9 @@ app.addEventListener("click",e=>{
   if(act==="favdiff"){V.favDiffFilter=t.dataset.f;return render();}
   if(act==="new-rev"){
     const sc=t.dataset.scope||"fav",k=REV_KEYS[sc],revs=availableRevs(sc),nxt=String((+revs[revs.length-1]||1)+1);
-    S[k.revs]=S[k.revs]||{};S[k.revs][nxt]=S[k.revs][nxt]||{};V.cfg[k.cfg]=nxt;savePrefs(true);
+    S[k.revs]=S[k.revs]||{};S[k.revs][nxt]=S[k.revs][nxt]||{};
+    S[k.wr]=S[k.wr]||{};S[k.wr][nxt]=S[k.wr][nxt]||{};
+    V.cfg[k.cfg]=nxt;savePrefs(true);
     const yn=app.scrollTop;render();app.scrollTop=yn;return;
   }
   if(act==="reqedit")return navPush(()=>{V.reqId=t.dataset.qid;V.screen="reqedit";});
@@ -3185,14 +3169,14 @@ app.addEventListener("click",e=>{
   if(act==="hist-cf-cancel"){V.histState.conflict=null;return render();}
   if(t.dataset.fav){const id=t.dataset.fav;if(S.fav[id]){delete S.fav[id];queueFavChange("fav",id,0);}else{S.fav[id]=1;queueFavChange("fav",id,1);}flushPendingFavs(false);t.textContent=S.fav[id]?"★":"☆";return;}
   if(t.dataset.k!==undefined)return answer(t.dataset.id,+t.dataset.k);
-  if(t.id==="start"){const p=pool(),ids=pickHomeIds(p);if(!ids.length)return;const nm=((document.getElementById("exname")||{}).value||"").trim(),revTag=V.cfg.pool==="round"?curRevId("home"):null;return begin(ids,nm||("পরীক্ষা – "+(revTag?("Revision "+revTag+" · "):"")+new Date().toLocaleDateString("en-GB")),{mode:V.cfg.mode||"subject",homeRev:revTag});}
+  if(t.id==="start"){const p=pool(),ids=pickHomeIds(p);if(!ids.length)return;const nm=((document.getElementById("exname")||{}).value||"").trim(),revTag=curRevId("home");return begin(ids,nm||("পরীক্ষা – Rev "+revTag+" · "+new Date().toLocaleDateString("en-GB")),{mode:V.cfg.mode||"subject",homeRev:revTag});}
   if(t.id==="quit")return finish(false);if(t.id==="redo")return begin(shuffle(V.ex.bad),"ভুলগুলো আবার");
   if(t.dataset.filter){V.filter=t.dataset.filter;return render();}
   if(t.dataset.go){
     const kind2=t.dataset.kind,nm2=((document.getElementById("lname")||{}).value||"").trim();
     if(kind2==="fav"){
       const pFav2=favMatchedPool();if(!pFav2.length)return;
-      if(t.dataset.go==="exam"){const idsF=pickFavIds(pFav2);if(!idsF.length)return;const revTag=(V.cfg.favPool||"round")==="round"?curRevId("fav"):null;return begin(idsF,nm2||("পছন্দ পরীক্ষা – "+(revTag?("Revision "+revTag+" · "):"")+new Date().toLocaleDateString("en-GB")),{mode:V.cfg.favMode||"subject",favRev:revTag});}
+      if(t.dataset.go==="exam"){const idsF=pickFavIds(pFav2);if(!idsF.length)return;const revTag=curRevId("fav");return begin(idsF,nm2||("পছন্দ পরীক্ষা – Rev "+revTag+" · "+new Date().toLocaleDateString("en-GB")),{mode:V.cfg.favMode||"subject",favRev:revTag});}
       return navPush(()=>{V.title=nm2||"পছন্দের প্রশ্ন";V.list=pFav2.map(x=>x.id);V.screen="browse";});
     }
     const ids2=selIds(kind2);if(!ids2.length)return;
