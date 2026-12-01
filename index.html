@@ -1322,7 +1322,7 @@ function home(){
   h+='<div class="row"><label>পরীক্ষার নাম</label><input type="text" id="exname" placeholder="যেমন: Verb Test 1" value="'+esc(V.draft.exname||"")+'"></div>';
   h+='<div class="row"><label>কোন প্রশ্ন আসবে</label><select data-cfg="pool"><option value="new"'+(pMode==="new"?" selected":"")+'>শুধু নতুন (এই Revision-এ)</option><option value="wrong"'+(pMode==="wrong"?" selected":"")+'>ভুল করা (এই Revision-এ)</option><option value="all"'+(pMode==="all"?" selected":"")+'>সব প্রশ্ন</option></select></div>';
   const overN=p.length>0&&(+c.n>p.length);
-  h+='<div class="row"><label>প্রশ্ন সংখ্যা <small>(সর্বোচ্চ '+bn(p.length)+')</small></label><div style="display:flex;align-items:center;gap:6px"><input type="number" min="1" max="'+p.length+'" data-cfg="n" value="'+c.n+'" style="width:82px"><span class="meta m-0" id="home-n-max">/ '+bn(p.length)+'</span></div></div>';
+  h+='<div class="row"><label>প্রশ্ন সংখ্যা <small>(সর্বোচ্চ '+bn(p.length)+')</small></label><div style="display:flex;align-items:center;gap:6px"><input type="number" min="1" max="'+p.length+'" data-cfg="n" value="'+c.n+'" style="width:82px"><span id="home-n-max" style="font-size:14px;font-weight:700;padding:4px 10px;border-radius:999px;background:var(--okbg);color:var(--ok);border:1px solid var(--ok);white-space:nowrap">/ '+bn(p.length)+'</span></div></div>';
   h+='<div id="home-n-warn" style="color:var(--bad);font-size:13px;font-weight:600;margin:-4px 0 6px;display:'+(overN?'block':'none')+'">সর্বোচ্চ '+bn(p.length)+'টি নেওয়া যাবে (বাটনে '+bn(p.length)+'টি হিসাব হবে)</div>';
   h+='<button type="button" class="btn alt sm adv-btn'+(V.homeAdv?' open':'')+'" data-act="toggle-home-adv" aria-expanded="'+(V.homeAdv?'true':'false')+'"><span>⚙️ আরও সেটিংস (Advanced Settings)</span><span>'+(V.homeAdv?'▲':'▼')+'</span></button>';
   h+='<div id="home-adv-wrap" class="adv-box" style="display:'+(V.homeAdv?'block':'none')+'">';
@@ -1371,10 +1371,10 @@ function listTab(kind){
     h+='<div class="row"><label>পরীক্ষার নাম</label><input type="text" id="lname" placeholder="যেমন: ফেভারিট টেস্ট ১" value="'+esc(V.draft.lname||"")+'"></div>';
     h+='<div class="row"><label>কোন প্রশ্ন আসবে</label><select data-cfg="favPool"><option value="new"'+(fp==="new"?" selected":"")+'>শুধু নতুন (এই Revision-এ)</option><option value="wrong"'+(fp==="wrong"?" selected":"")+'>ভুল করা (এই Revision-এ)</option><option value="all"'+(fp==="all"?" selected":"")+'>সব পছন্দের প্রশ্ন</option></select></div>';
     h+='<div class="row"><label>প্রশ্ন সংখ্যা (সর্বোচ্চ '+bn(pFav.length)+')</label><input type="number" min="1" data-cfg="favN" value="'+(c.favN||20)+'"></div>';
-    h+='<div class="row"><label>প্রশ্নের ক্রম</label><select data-cfg="favMode"><option value="subject"'+((c.favMode||"subject")==="subject"?" selected":"")+'>বিষয় অনুযায়ী (বাংলা → English → GK → Math)</option><option value="mixed"'+(c.favMode==="mixed"?" selected":"")+'>মিশ্র</option></select></div>';
+    h+='<button type="button" class="btn alt sm adv-btn'+(V.favAdv?' open':'')+'" data-act="toggle-fav-adv" aria-expanded="'+(V.favAdv?'true':'false')+'"><span>⚙️ আরও সেটিংস (Advanced Settings)</span><span>'+(V.favAdv?'▲':'▼')+'</span></button><div id="fav-adv-wrap" class="adv-box" style="display:'+(V.favAdv?'block':'none')+'"><div class="row"><label>প্রশ্নের ক্রম</label><select data-cfg="favMode"><option value="subject"'+((c.favMode||"subject")==="subject"?" selected":"")+'>বিষয় অনুযায়ী (বাংলা → English → GK → Math)</option><option value="mixed"'+(c.favMode==="mixed"?" selected":"")+'>মিশ্র</option></select></div>';
     h+='<div class="row"><label>ক্রম</label><select data-cfg="favOrder"><option value="rand"'+((c.favOrder||"rand")==="rand"?" selected":"")+'>র‍্যান্ডম</option><option value="serial"'+(c.favOrder==="serial"?" selected":"")+'>সিরিয়াল</option></select></div>';
     h+='<div class="row"><label>উত্তর কখন দেখাবে</label><select data-cfg="reveal"><option value="instant"'+(c.reveal==="instant"?" selected":"")+'>প্রতিটা প্রশ্নের পরপরই</option><option value="end"'+(c.reveal==="end"?" selected":"")+'>পরীক্ষা শেষ করার পর</option></select></div>';
-    h+='<div class="row"><label>টাইমার (প্রতি প্রশ্নে ৩০ সেকেন্ড)</label><input type="checkbox" data-cfg="timer"'+(c.timer?' checked':'')+'></div><div class="meta m-0">বিষয় ও টপিক বেছে নিন। প্রতিটি বিষয়ের পাশে চাইলে আলাদা প্রশ্ন সংখ্যা (অটো/কাস্টম) লিখতে পারেন।</div></div>';
+    h+='<div class="row m-0"><label>টাইমার (প্রতি প্রশ্নে ৩০ সেকেন্ড)</label><input type="checkbox" data-cfg="timer"'+(c.timer?' checked':'')+'></div></div><div class="meta m-0" style="margin-top:6px">বিষয় ও টপিক বেছে নিন। প্রতিটি বিষয়ের পাশে চাইলে আলাদা প্রশ্ন সংখ্যা (অটো/কাস্টম) লিখতে পারেন।</div></div>';
     h+=topicSortSelect("topicSort",c.topicSort||"default",STU_SORT_OPTS);
     Object.keys(T).forEach(s=>{
       const gs=Object.keys(T[s]),keys=[];gs.forEach(g=>Object.keys(T[s][g]).forEach(t=>keys.push(s+"||"+t)));
@@ -3190,7 +3190,7 @@ app.addEventListener("click",e=>{
   if(t.id==="logout"){t.disabled=true;flushPendingRunningExams().then(()=>Promise.all([logUsage("logout"),pingPresence(false)])).then(()=>{clearSessionState();firebase.auth().signOut();}).catch(()=>{clearSessionState();firebase.auth().signOut();});return;}
 
   const act=t.dataset.act;
-  if(act==="toggle-home-adv"){
+  if(act==="toggle-fav-adv"){V.favAdv=!V.favAdv;const advW=document.getElementById("fav-adv-wrap");if(advW){advW.style.display=V.favAdv?"block":"none";t.classList.toggle("open",V.favAdv);t.setAttribute("aria-expanded",V.favAdv?"true":"false");if(t.lastElementChild)t.lastElementChild.textContent=V.favAdv?"▲":"▼";}else render();return;}   if(act==="toggle-home-adv"){
     V.homeAdv=!V.homeAdv;const advW=document.getElementById("home-adv-wrap");
     if(advW){advW.style.display=V.homeAdv?"block":"none";t.classList.toggle("open",V.homeAdv);t.setAttribute("aria-expanded",V.homeAdv?"true":"false");if(t.lastElementChild)t.lastElementChild.textContent=V.homeAdv?"▲":"▼";}else render();return;
   }
