@@ -1333,7 +1333,7 @@ function home(){
   h+='<div class="row"><label>উত্তর কখন দেখাবে</label><select data-cfg="reveal"><option value="instant"'+(c.reveal==="instant"?" selected":"")+'>প্রতিটা প্রশ্নের পরপরই</option><option value="end"'+(c.reveal==="end"?" selected":"")+'>পরীক্ষা শেষ করার পর</option></select></div>';
   h+='<div class="row"><label>টাইমার (প্রতি প্রশ্নে ৩০ সেকেন্ড)</label><input type="checkbox" data-cfg="timer"'+(c.timer?' checked':'')+'></div>';
   h+='<div class="row m-0"><label>পরীক্ষায় প্রশ্নের সাথে টপিক দেখাবে</label><input type="checkbox" data-cfg="showTopic"'+(c.showTopic?' checked':'')+'></div>';
-  h+='</div><button class="btn" id="start"'+(p.length?'':' disabled')+'>'+homeStartText(p)+'</button><div id="home-live-sum" class="home-sum">'+homeLiveSummaryHtml(p)+'</div></div>';
+  h+='</div><button class="btn" id="start"'+(p.length?'':' disabled')+'>'+homeStartText(p)+'</button></div><div id="home-live-sum" class="home-sum" style="position:sticky;top:0;z-index:5;background:var(--surface);border:1.5px solid var(--accent);margin:0 0 12px;box-shadow:0 4px 12px rgba(0,0,0,.08)">'+homeLiveSummaryHtml(p)+'</div>';
   h+='<div class="meta">টপিক বেছে নিন। প্রতিটি বিষয়ের পাশে চাইলে আলাদা প্রশ্ন সংখ্যা (অটো/কাস্টম) লিখতে পারেন। প্রতি ভুল উত্তরে '+bn(NEG)+' নম্বর কাটা যায়।</div>';
   if(!Q.length)return h+'<div class="panel meta">ডেটাবেস থেকে প্রশ্ন লোড হয়নি বা কোনো প্রশ্ন নেই।</div>';
   h+=topicSortSelect("topicSort",c.topicSort||"default",STU_SORT_OPTS);
@@ -2475,10 +2475,10 @@ function planMTMetrics(f){
 }
 function mtPreview(f){
   const pm=planMTMetrics(f);
-  if(!pm.act.length)return '<div class="panel" style="background:var(--okbg);position:sticky;top:0;z-index:3">নিচ থেকে টপিক বাছাই করলে এখানে Target, Picked, Avail, বণ্টন ও কঠিনতা দেখাবে।</div>';
+  if(!pm.act.length)return '<div class="panel m-0" style="background:var(--okbg);border:1.5px solid var(--accent);box-shadow:0 4px 12px rgba(0,0,0,.08)">নিচ থেকে টপিক বাছাই করলে এখানে Target, Picked, Avail, বণ্টন ও কঠিনতা দেখাবে।</div>';
   const pickedTxt=pm.effPicked===pm.totalTicked?bn(pm.effPicked):(bn(pm.effPicked)+"/"+bn(pm.totalTicked));
   const subsOrder=[];Object.keys(pm.subCounts).sort((a,b)=>subjRank(a)-subjRank(b)).forEach(s=>{if(pm.subCounts[s]>0)subsOrder.push(esc(s)+' <b>'+bn(pm.subCounts[s])+'</b>');});
-  let h='<div class="panel" style="background:var(--okbg);position:sticky;top:0;z-index:3">';
+  let h='<div class="panel m-0" style="background:var(--okbg);border:1.5px solid var(--accent);box-shadow:0 4px 12px rgba(0,0,0,.08)">';
   h+='<div>🎯 <span data-notr>Target</span>: <b>'+bn(pm.totReq)+'</b> (<span data-notr>F: '+bn(pm.fixedCount)+' · A: '+bn(pm.actualAuto)+'</span>) · ✋ <span data-notr>Picked</span>: <b>'+pickedTxt+'</b> · <span data-notr>Avail</span>: <b>'+bn(pm.totalAvail)+'</b></div>';
   h+='<div style="margin-top:4px">📚 বণ্টন ('+bn(pm.finalTotal)+'টি): '+(subsOrder.length?subsOrder.join(' · '):'–')+' · 🟢 '+bn(pm.ezP)+'% · 🟡 '+bn(pm.mdP)+'% · 🔴 '+bn(pm.hdP)+'%</div>';
   if(pm.warn.length)h+='<div style="color:var(--bad);margin-top:4px">⚠️ '+pm.warn.map(w=>esc(w)).join(' · ')+'</div>';
@@ -2498,7 +2498,7 @@ function admMTFormView(){
   h+='<div class="row" style="margin-top:10px"><label>প্রশ্নের ক্রম</label><select id="mt_mode"><option value="subject"'+((f.mode||"subject")==="subject"?" selected":"")+'>বিষয় অনুযায়ী (বাংলা → English → GK → Math)</option><option value="mixed"'+(f.mode==="mixed"?" selected":"")+'>মিশ্র</option></select></div>';
   h+='<div class="row"><label>ক্রম</label><select id="mt_order"><option value="rand"'+((f.order||"rand")==="rand"?" selected":"")+'>র‍্যান্ডম</option><option value="serial"'+(f.order==="serial"?" selected":"")+'>সিরিয়াল</option></select></div>';
   h+='<div class="row" style="margin-top:6px"><label>একবার উত্তর দিলে বদলানো যাবে না</label><input type="checkbox" id="mt_lock_opt"'+(f.lockOpt?' checked':'')+'></div><div class="row"><label>আগে ব্যবহৃত প্রশ্ন বাদ দিন (Lock)</label><input type="checkbox" id="mt_ex_used"'+(f.exUsed?' checked':'')+'></div><div class="row m-0"><label>অটো-আনুপাতিক বণ্টন করতে মোট প্রশ্ন সংখ্যা</label><input type="number" id="mt_tot" min="1" value="'+(f.tot||50)+'"></div></div>';
-  h+='<div id="mt-live-sum">'+mtPreview(f)+'</div>';
+  h+='<div id="mt-live-sum" style="position:sticky;top:0;z-index:5;margin-bottom:12px">'+mtPreview(f)+'</div>';
   h+='<button class="btn mb-10" id="mt-create-submit"'+(pm.finalTotal?'':' disabled')+'>'+mtSubmitBtnText(f)+'</button>';
   h+='<h2>টপিক নির্বাচন ও প্রশ্ন সংখ্যা</h2><p class="meta">যেসকল টপিক থেকে প্রশ্ন নিতে চান, সেগুলোতে টিক দিন এবং চাইলে কাস্টম সংখ্যা বা বাছাই করুন।</p>'+topicSortSelect("mtSort",V.cfg.mtSort||"most",ADM_SORT_OPTS);
   Object.keys(T).forEach(s=>{
