@@ -2092,8 +2092,16 @@ function applyLogEntry(col,nextCol,useAfter,msgFn){
       const b=DB.batch();
       chunk.forEach(c=>{
         const ref=DB.collection("questions").doc(c.id),val=useAfter?c.after:c.before;
-        if(val===null||(val&&val.deleted)){const del={deleted:true,id:c.id,upd:now};b.set(ref,del);RAW[c.id]=del;}
-        else{const obj=Object.assign({},val,{upd:now});b.set(ref,obj);RAW[c.id]=obj;}
+        if(val===null||(val&&val.deleted)){
+          const del={deleted:true,id:c.id,upd:now};
+          b.set(ref,del);
+          delete RAW[c.id]; // লোকাল মেমরি থেকে সরাসরি ডিলিট
+        }
+        else{
+          const obj=Object.assign({},val,{upd:now});
+          b.set(ref,obj);
+          RAW[c.id]=obj;
+        }
       });
       return b.commit();
     }).then(()=>DB.collection(nextCol).add({at:now,by:((firebase.auth().currentUser)||{}).email||"",label:entry.label,changes:entry.changes}))
@@ -2243,7 +2251,10 @@ function topicBulkRename(s,t){
   }
   if(!list.length)return render();
   if(V.adm)V.adm.key=newS+"||"+newT;
-  writeAll(list.map(x=>Object.assign({},x,{s:newS,t:newT})),"টপিক রিনেম: "+t+" → "+newT,true,false);
+  // টপিক রিনেম হলে যেন ছাত্রদের পুরনো হিস্ট্রি ও প্রোগ্রেস নতুন নামের সাথে সুন্দরভাবে সিঙ্ক হয়ে যায়
+  writeAll(list.map(x=>Object.assign({},x,{s:newS,t:newT})),"টপিক রিনেম: "+t+" → "+newT,true,false).then(()=>{
+    bumpQMeta(nextUpd(), true);
+  });
 }
 function deleteTopicAndQuestions(idx){
   const it=TOPIC_LIST[idx];if(!it)return;
