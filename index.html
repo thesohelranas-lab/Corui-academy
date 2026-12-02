@@ -496,12 +496,12 @@ function watchUserDoc(){
         if((srv.stuNotifSeenAt||0)>(S.stuNotifSeenAt||0)){S.stuNotifSeenAt=srv.stuNotifSeenAt;changed=true;}
       }
       S.lastScoreSync=Math.max(S.lastScoreSync||0,d.lastScoreSync||0);S._adminDeleted=d.adminDeleted||[];S._userDeleted=d.userDeleted||[];
-      const delAll=S._adminDeleted.concat(S._userDeleted),srvRun=extractServerRunning(d).filter(x=>!delAll.includes(x.id)),locMap={},mergedList=[];
+      const delAll=S._adminDeleted.concat(S._userDeleted),locRaw=readRunLocal(u).exams;       const isLocDone=id=>!!(committingIds[id]||(V.justDone&&V.justDone[id])||(locRaw[id]&&locRaw[id].pendingFinish)||pendingTx.some(p=>p.kind==="finish"&&p.ex.id===id));       const srvRun=extractServerRunning(d).filter(x=>!delAll.includes(x.id)&&!isLocDone(x.id)),locMap={},mergedList=[];
       S.exams.forEach(x=>{if(x.status!=="done")locMap[x.id]=x;});
       srvRun.forEach(sx=>{
         const lx=locMap[sx.id],m=lx?mergeExamObjects(lx,sx):sx;
         if(V.ex&&V.ex.id===m.id&&V.ex.status!=="done"){const bl=Object.keys(V.ex.a||{}).length;V.ex=Object.assign(V.ex,m);saveRunLocal(V.ex);if(Object.keys(V.ex.a||{}).length!==bl)changed=true;}
-        mergedList.push(m);delete locMap[sx.id];
+        mergedList.push((V.ex&&V.ex.id===m.id&&V.ex.status!=="done")?V.ex:m);delete locMap[sx.id];
       });
       Object.keys(locMap).forEach(id=>{if(delAll.includes(id))removeRunLocal(id);else mergedList.push(locMap[id]);});
       S.exams=mergedList;
@@ -774,7 +774,10 @@ function commitFinish(exRaw){
       if(res.existing&&exCopy.finishedAt&&res.existing.finishedAt!==exCopy.finishedAt)alert(S.lang==="bn"?"এই পরীক্ষাটি ইতিমধ্যে অন্য ডিভাইস থেকে জমা দেওয়া হয়েছে!":"This exam was already submitted from another device!");
       render();return;
     }
+    if(exCopy.mtId){V.mtAttended[exCopy.mtId]=exCopy;if(V.mtAtt.loaded)V.mtAtt.items=[exCopy].concat(V.mtAtt.items.filter(x=>x.id!==exCopy.id));}
+    else{V.justDone=V.justDone||{};V.justDone[exCopy.id]=exCopy;if(V.att.loaded)V.att.items=[exCopy].concat(V.att.items.filter(x=>x.id!==exCopy.id));}
     saveStateCache();saveFail(false);
+    if(!V.edit&&V.screen!=="exam"&&V.screen!=="result")safeRender();
     if(Q.length&&!recomputingMine&&finishingCount===0&&!pendingTx.length&&QMETA.scoreVer>(S.lastScoreSync||0))recomputeMyProgressAndScores(QMETA.scoreVer);
   }).catch(err=>{
     delete committingIds[exCopy.id];finishingCount=Math.max(0,finishingCount-1);console.warn(err);
@@ -802,7 +805,9 @@ function checkExpiredModelTests(){
     if(!x||x.status==="done"||x._finishing||!x.mtId)return;
     const mt=MT_LIST.find(m=>m.id===x.mtId);
     if(mt&&mt.endAt<=now){
-      finalizeExamObject(x,true,mt.endAt);
+      const tgt=(V.ex&&V.ex.id===x.id)?V.ex:x;
+      if(V.ex&&V.ex.id===x.id&&V.screen==="exam"){stopExamTimer();stopActiveAttemptWatch();V.exPaused=false;}
+      finalizeExamObject(tgt,true,mt.endAt);
       if(V.ex&&V.ex.id===x.id&&V.screen==="exam")navReplace(()=>{V.screen="result";});
       changed=true;
     }
@@ -925,6 +930,7 @@ function loadUserTrash(uid){
   }).catch(err=>{V.uatt.trashLoading=false;V.uatt.err=err.message;render();});
 }
 function syncUserProgAfterAttChange(uid){
+  if(!Q.length)return Promise.reject(new Error("প্রশ্নব্যাংক লোড হয়নি, তাই এখন প্রোগ্রেস আপডেট করা যাবে না।"));
   const uRef=DB.collection("users").doc(uid);
   return Promise.all([uRef.get(),uRef.collection("attempts").get(),uRef.collection("revisions").get()]).then(res=>{
     const srvSt=normalize(res[0].exists?(res[0].data()||{}).state:{}),active=[],all=[];
@@ -1329,7 +1335,7 @@ function begin(ids,title,extraOpt){
 function answer(id,k){
   const e=V.ex;if(!e||e.status==="done"||(e.lock&&e.a[id]!==undefined))return;
   const now=Date.now();e.a[id]=k;e.ansAt=e.ansAt||{};e.ansAt[id]=now;e.updatedAt=now;
-  saveRunLocal(e);if(e.lock)saveDraft(e);saveRunExam(e,false);
+  saveRunLocal(e);if(e.lock)saveDraft(e,true);saveRunExam(e,false);
   const cardEl=document.getElementById("qc_"+id);
   if(cardEl){
     const qIdx=cardEl.dataset.qidx!==undefined?+cardEl.dataset.qidx:e.ids.indexOf(id);cardEl.innerHTML=examCardInner(id,qIdx);trDom(cardEl);
@@ -1731,10 +1737,7 @@ function examsView(){
   return h;
 }
 const wrongList=()=>Object.keys(S.wrong).filter(id=>BY[id]).map(id=>BY[id]);
-function latestAnswerInfo(exams,id){
-  if(S.wrong && S.wrong[id] && typeof S.wrong[id]==="object" && S.wrong[id].a!==undefined){
-    return {ans: S.wrong[id].a, time: S.wrong[id].at || 0};
-  }
+function latestAnswerInfo(exams,id,fbWrongMap){
   const list=(exams||[]).filter(x=>x&&!x.deletedAt&&!x.mtTrashedAt).slice().sort((a,b)=>(b.finishedAt||b.at||0)-(a.finishedAt||a.at||0));
   for(let i=0;i<list.length;i++){
     if(list[i].a&&list[i].a[id]!==undefined){
@@ -1742,15 +1745,20 @@ function latestAnswerInfo(exams,id){
       return {ans:list[i].a[id], time: aTime};
     }
   }
+  if(fbWrongMap && fbWrongMap[id] && typeof fbWrongMap[id]==="object" && fbWrongMap[id].a!==undefined){
+    return {ans: fbWrongMap[id].a, time: fbWrongMap[id].at || 0};
+  }
   return {ans:undefined, time:0};
 }
 
 function renderWrongListUI(wr,exams,isAdminUser){
   if(!wr.length)return '<div class="panel meta">এখন কোনো ভুল প্রশ্ন নেই।</div>';
   const L=optL();
+  const useFb=(V.screen==="wrong"||V.screen==="uwrong");
+  const fbWrongMap=!useFb?null:(isAdminUser?((((V.usrList||[]).find(x=>x.uid===V.usrSel)||{}).data||{}).state||{}).wrong:S.wrong);
   const sortedWr = wr.slice().sort((a,b)=>{
-    const ta = latestAnswerInfo(exams,a.id).time;
-    const tb = latestAnswerInfo(exams,b.id).time;
+    const ta = latestAnswerInfo(exams,a.id,fbWrongMap).time;
+    const tb = latestAnswerInfo(exams,b.id,fbWrongMap).time;
     return tb - ta;
   });
   const subMap={}, topMap={};
@@ -1782,7 +1790,7 @@ function renderWrongListUI(wr,exams,isAdminUser){
   h+='<p class="meta">সর্বশেষ ভুল করা প্রশ্ন সবার উপরে রাখা হয়েছে।</p>';
 
   visibleWr.forEach(q=>{
-    const inf = latestAnswerInfo(exams,q.id), last = inf.ans, chk = !!(V.uWrongSel && V.uWrongSel[q.id]), showExp = V.showAllExp || !!(V.rev && V.rev[q.id]);
+    const inf = latestAnswerInfo(exams,q.id,fbWrongMap), last = inf.ans, chk = !!(V.uWrongSel && V.uWrongSel[q.id]), showExp = V.showAllExp || !!(V.rev && V.rev[q.id]);
     h+='<div class="card"'+(isAdminUser&&chk?' style="border-color:var(--accent);background:rgba(47,91,234,.08)"':'')+'><div class="tags">'+(isAdminUser?'<input type="checkbox" data-act="uwrong-tog" data-qid="'+q.id+'"'+(chk?' checked':'')+' style="margin-right:2px" aria-label="স্লাইডের জন্য বাছুন">':'')+'<span>'+esc(q.s)+' – '+esc(tlabel(q.t))+'</span><span data-notr>ID: '+esc(q.id)+'</span>'+srcTag(q)+(q.v?'<span>উত্তর যাচাই হয়নি</span>':'')+cardDiffControl(q,isAdminUser)+(isAdminUser?'':'<button class="star" data-fav="'+q.id+'" aria-label="পছন্দ">'+(S.fav[q.id]?'★':'☆')+'</button>')+'</div><p class="q" style="font-size:16px;margin-bottom:6px">'+esc(q.q)+'</p>';
     q.o.forEach((o,i)=>{h+='<div class="'+(i===q.a?"opt ok":(i===last?"opt bad":"opt"))+'"><b>'+L[i]+'</b><span>'+esc(o)+'</span><i>'+(i===q.a?'সঠিক উত্তর':(i===last?(isAdminUser?'ছাত্রের উত্তর':'আপনার উত্তর'):''))+'</i></div>';});
     if(showExp) h+=expl(q);
@@ -3599,8 +3607,8 @@ app.addEventListener("click",e=>{
   if(act==="usr")return navPush(()=>{V.usrSel=t.dataset.uid;V.usrTrashOpen=false;V.usrProgTab="overall";V.uWrongSel={};});
   if(act==="lang"){S.lang=(S.lang==="bn")?"en":"bn";savePrefs(false);return render();}
   if(act==="theme"){S.theme=(S.theme==="dark")?"light":(S.theme==="light"?"auto":"dark");applyTheme();savePrefs(false);return render();}
-  if(act==="uwrongopen")return navPush(()=>{V.usrTopic="";V.uWrongSel={};V.screen="uwrong";});
-  if(act==="umtwrongopen")return navPush(()=>{V.usrTopic="";V.uWrongSel={};V.screen="umtwrong";});
+  if(act==="uwrongopen")return navPush(()=>{V.usrSubj="";V.usrTopic="";V.uWrongSel={};V.screen="uwrong";});
+  if(act==="umtwrongopen")return navPush(()=>{V.usrSubj="";V.usrTopic="";V.uWrongSel={};V.screen="umtwrong";});
   if(act==="uwrong-sel-all"){
     V.uWrongSel=V.uWrongSel||{};
     const curSub = V.usrSubj || "", curTop = V.usrTopic || "";
@@ -3634,8 +3642,8 @@ app.addEventListener("click",e=>{
     if(!exPg||!confirm("সতর্কতা: এটি স্থায়ীভাবে মুছলে আর কখনো ফিরিয়ে আনা যাবে না!\r\nএগিয়ে যাবেন?"))return;t.disabled=true;
     purgeAttempt(u4.uid,exPg,false).then(res=>{V.uatt.trashed=V.uatt.trashed.filter(x=>x.id!==exPg.id);if(res)u4.data.state=Object.assign({},u4.data.state||{},res.prog);render();}).catch(err=>{t.disabled=false;alert("সমস্যা: "+err.message);});return;
   }
-  if(act==="wrongopen")return navPush(()=>{V.usrTopic="";V.screen="wrong";});
-  if(act==="mtwrongopen")return navPush(()=>{V.usrTopic="";V.screen="mtwrong";});
+  if(act==="wrongopen")return navPush(()=>{V.usrSubj="";V.usrTopic="";V.screen="wrong";});
+  if(act==="mtwrongopen")return navPush(()=>{V.usrSubj="";V.usrTopic="";V.screen="mtwrong";});
   if(act==="toggle-all-exp"){V.showAllExp=!V.showAllExp;V.rev={};const yAll=app.scrollTop;render();app.scrollTop=yAll;return;}
   if(act==="usr-subj"){V.usrSubj=t.dataset.sub;V.usrTopic="";return render();}
   if(act==="usrtop"){V.usrTopic=t.dataset.key;return render();}
