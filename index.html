@@ -162,8 +162,8 @@ let V=freshV();
 const esc=s=>String(s==null?"":s).replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
 function hs(s){let n=5381;for(let j=0;j<s.length;j++)n=((n<<5)+n+s.charCodeAt(j))|0;return "q"+(n>>>0).toString(36);}
 const normKey=s=>String(s||"").toLowerCase().replace(/\s+/g," ").trim();
-const simKey=s=>String(s||"").toLowerCase().replace(/['"“”‘’`]/g,"").replace(/[_.…\-—]{2,}/g," _ ").replace(/(^|\s)_+(\s|$)/g," _ ").replace(/[?!.,;:()\[\]{}\/\\—\-\u0964]/g," ").replace(/\s+/g," ").trim();
-const fullSimKey=(q,o)=>simKey(q)+"|"+(o||[]).map(simKey).join("|");
+const simKey=s=>String(s==null?"":s).toLowerCase().replace(/['"“”‘’`]/g,"").replace(/[_.…\-—]{2,}/g," _ ").replace(/(^|\s)_+(\s|$)/g," _ ").replace(/[?!.,;:()\[\]{}\/\\—\-\u0964]/g," ").replace(/\s+/g," ").trim();
+const fullSimKey=(q,o)=>simKey(q)+"|"+(o||[]).map(x=>simKey(String(x==null?"":x))).join("|");
 function setQuestions(arr){Q=arr;BY={};insts=[];Q.forEach(x=>{if(!x.id)x.id=hs((x.q||"")+(x.o||[]).join("|"));BY[x.id]=x;if(x.i&&!insts.includes(x.i))insts.push(x.i);});}
 const bn=n=>(S.lang||"en")==="en"?String(n):String(n).replace(/\d/g,d=>"০১২৩৪৫৬৭৮৯"[d]);
 const optL=()=>(S.lang||"en")==="en"?["A","B","C","D"]:["ক","খ","গ","ঘ"];
@@ -223,9 +223,24 @@ function applyFavQueueToState(st,u){const fq=readFavQueue(u);Object.keys(fq.fav|
 function saveStateCache(){
   if(!UID)return;
   try{
-    const attCache=(V.att.items?V.att.items.slice(0,12):[]).concat(V.mtAtt.items?V.mtAtt.items.slice(0,8):[]);
-    localStorage.setItem(cacheKey(UID),JSON.stringify({at:Date.now(),state:{seen:S.seen,wrong:S.wrong,fav:S.fav,favRound:S.favRound,favRevs:S.favRevs,favRevWrong:S.favRevWrong,favRevSt:S.favRevSt,homeRound:S.homeRound,homeRevs:S.homeRevs,homeRevWrong:S.homeRevWrong,homeRevSt:S.homeRevSt,st:S.st,hist:S.hist,lang:S.lang,theme:S.theme,cfg:S.cfg,lastScoreSync:S.lastScoreSync||0,stuNotifSeenAt:S.stuNotifSeenAt||0},attCache}));
-  }catch(e){}
+    const attCache=(V.att.items?V.att.items.slice(0,8):[]).concat(V.mtAtt.items?V.mtAtt.items.slice(0,5):[]);
+    const payload = JSON.stringify({
+      at:Date.now(),
+      state:{seen:S.seen,wrong:S.wrong,fav:S.fav,favRound:S.favRound,favRevs:S.favRevs,favRevWrong:S.favRevWrong,favRevSt:S.favRevSt,homeRound:S.homeRound,homeRevs:S.homeRevs,homeRevWrong:S.homeRevWrong,homeRevSt:S.homeRevSt,st:S.st,hist:(S.hist||[]).slice(0,15),lang:S.lang,theme:S.theme,cfg:S.cfg,lastScoreSync:S.lastScoreSync||0,stuNotifSeenAt:S.stuNotifSeenAt||0},
+      attCache
+    });
+    localStorage.setItem(cacheKey(UID), payload);
+  }catch(e){
+    // কোটা পূর্ণ হয়ে গেলে ক্র্যাশ রোধ করে শুধুমাত্র প্রোগ্রেস ও কনফিগ সেইভ রাখা
+    try{
+      const slimPayload = JSON.stringify({
+        at:Date.now(),
+        state:{seen:S.seen,wrong:S.wrong,fav:S.fav,st:S.st,lang:S.lang,theme:S.theme,cfg:S.cfg},
+        attCache:[]
+      });
+      localStorage.setItem(cacheKey(UID), slimPayload);
+    }catch(err){}
+  }
 }
 function loadStateCache(u){
   if(!u)return false;
@@ -536,8 +551,23 @@ function applyFinish(st,ex){
   st.hist.unshift({d:exTime,t:ex.name,n:r.n,c:r.c,w:r.w,sc:r.sc});st.hist=st.hist.slice(0,30);
 }
 function computeProgressFromAttempts(attempts,srvFallback){
-  const active=(attempts||[]).filter(ex=>ex&&!ex.deletedAt&&!ex.mtTrashedAt).sort((a,b)=>(a.finishedAt||a.at||0)-(b.finishedAt||b.at||0));
-  const st={seen:{},wrong:{},st:{},hist:[],favRound:{},favRevs:{},favRevWrong:{},favRevSt:{},homeRound:{},homeRevs:{},homeRevWrong:{},homeRevSt:{}};
+  const active=(attempts||[]).filter(ex=>ex&&!ex.deletedAt&&!ex.mtTrashedAt).sort((a,b)=>(a.finishedAt||a.at||0)-(a.finishedAt||a.at||0));
+  // পুরনো ভুলের ডাটা অবজেক্ট সুরক্ষিত রাখা যেন মিসম্যাচ না হয়
+  const existingWrong = Object.assign({}, (srvFallback && srvFallback.wrong) || (S && S.wrong) || {});
+  const st={
+    seen:{},
+    wrong: existingWrong,
+    st:{},
+    hist:[],
+    favRound:{},
+    favRevs:{},
+    favRevWrong:{},
+    favRevSt:{},
+    homeRound:{},
+    homeRevs:{},
+    homeRevWrong:{},
+    homeRevSt:{}
+  };
   active.forEach(ex=>applyFinish(st,ex));
   if(srvFallback&&!active.some(x=>!!x.favRev)&&(Object.keys(srvFallback.favRound||{}).length||Object.keys(srvFallback.favRevs||{}).length)){
     st.favRound=srvFallback.favRound||{};st.favRevs=srvFallback.favRevs||{};
@@ -553,13 +583,15 @@ function recomputeUserProgressByUid(uid,targetScoreVer){
   const uRef=DB.collection("users").doc(uid);
   return Promise.all([uRef.get(),uRef.collection("attempts").get()]).then(res=>{
     const uData=res[0].exists?(res[0].data()||{}):{},em=uData.email||"",srvSt=normalize(uData.state);
-    const all=[],active=[],expired=[],now=Date.now();
-    res[1].forEach(doc=>{const d=doc.data();if(!d)return;if(d.deletedAt&&!d.mtTrashedAt&&d.expireAt&&d.expireAt<=now){expired.push(d);return;}all.push(d);if(!d.deletedAt&&!d.mtTrashedAt)active.push(d);});
-    const jobs=[];
-    expired.forEach(ex=>{
-      jobs.push(uRef.collection("attempts").doc(ex.id).delete().catch(()=>{}),uRef.collection("drafts").doc(ex.id).delete().catch(()=>{}));
-      if(ex.mtId)jobs.push(DB.collection("modelTests").doc(ex.mtId).collection("scores").doc(uid).delete().catch(()=>{}),DB.collection("mtRestoreRequests").doc(uid+"_"+ex.mtId).delete().catch(()=>{}));
+    const all=[],active=[];
+    res[1].forEach(doc=>{
+      const d=doc.data();
+      if(!d) return;
+      all.push(d);
+      // কোনো অবস্থাতেই সাবমিট করা বৈধ পরীক্ষা ডিলিট করা হবে না
+      if(!d.deletedAt && !d.mtTrashedAt) active.push(d);
     });
+    const jobs=[];
     active.forEach(ex=>{
       const nr=computeResultStats(ex);
       if(!sameRes(ex.r,nr)){
@@ -2162,7 +2194,9 @@ function checkAdminDup(){
   const box=document.getElementById("a_dup_warn");if(!box)return;
   const matches=findDupMatches(gv("a_q")),L=optL();if(!matches.length){box.innerHTML="";return;}
   let h='<div class="dup-warn"><b>⚠️ এই প্রশ্ন বা কাছাকাছি প্রশ্ন ডেটাবেসে আগে থেকেই আছে ('+bn(matches.length)+'টি):</b>';
-  matches.slice(0,4).forEach(x=>{h+='<div class="dup-item"><div><b>'+esc(x.s)+' – '+esc(tlabel(x.t))+'</b></div><div>'+esc(x.q)+'</div><div class="meta" style="margin:2px 0 4px">'+(x.o||[]).map((o,k)=>L[k]+') '+esc(o)).join(' · ')+'</div><button type="button" class="btn alt sm" data-act="edit" data-qid="'+x.id+'">✎ আগেরটি এডিট করুন</button></div>';});
+  matches.slice(0,4).forEach(x=>{
+    h+='<div class="dup-item"><div><b>'+esc(x.s)+' – '+esc(tlabel(x.t))+'</b></div><div>'+esc(x.q)+'</div><div class="meta" style="margin:2px 0 4px">'+(x.o||[]).map((o,k)=>L[k]+') '+esc(o)).join(' · ')+'</div><button type="button" class="btn alt sm" data-act="edit-dup-switch" data-qid="'+x.id+'">✎ আগেরটি এডিট করুন</button></div>';
+  });
   box.innerHTML=h+'</div>';trDom(box);
 }
 function admSave(){
@@ -2680,8 +2714,13 @@ function trashModelTest(mtId){
       us.forEach(uDoc=>{
         const uid=uDoc.id,uData=uDoc.data()||{},uRef=DB.collection("users").doc(uid);
         jobs.push(uRef.collection("attempts").doc(exId).get().then(attSn=>{
-          const inner=[DB.collection("modelTests").doc(mtId).collection("scores").doc(uid).delete().catch(()=>{}),DB.collection("mtRestoreRequests").doc(uid+"_"+mtId).delete().catch(()=>{})];
-          if(attSn.exists)inner.push(uRef.collection("attempts").doc(exId).update({mtTrashedAt:now}).then(()=>syncUserProgAfterAttChange(uid)));
+          const inner=[
+            DB.collection("modelTests").doc(mtId).collection("scores").doc(uid).delete().catch(()=>{}),
+            DB.collection("mtRestoreRequests").doc(uid+"_"+mtId).delete().catch(()=>{})
+          ];
+          if(attSn.exists){
+            inner.push(uRef.collection("attempts").doc(exId).update({mtTrashedAt:now}).then(()=>syncUserProgAfterAttChange(uid)));
+          }
           else{
             const st=normalize(uData.state);
             if(st.exams.some(x=>x.id===exId)||(st.runMap&&st.runMap[exId])){
@@ -3353,6 +3392,13 @@ app.addEventListener("click",e=>{
   if(act==="topic-verify"&&V.adm&&V.adm.key){const [s,tp]=V.adm.key.split("||");return topicBulkVerify(s,tp);}
   if(act==="topic-rename"&&V.adm&&V.adm.key){const [s,tp]=V.adm.key.split("||");return topicBulkRename(s,tp);}
   if(act==="edit"||act==="uedit")return navPush(()=>{V.edit=t.dataset.qid;});
+  if(act==="edit-dup-switch"){
+    if(confirm("নতুন প্রশ্নের তথ্য বাতিল করে আগের প্রশ্নটি এডিট করতে চান?")){
+      V.edit = t.dataset.qid;
+      render();
+    }
+    return;
+  }
   if(act==="del")return admDelete(t.dataset.qid);
   if(act==="pdf-q"||act==="pdf-a"||act==="slide-ex"){
     const exId=t.dataset.exid,exP=S.exams.find(x=>x.id===exId)||V.att.items.find(x=>x.id===exId)||V.mtAtt.items.find(x=>x.id===exId)||(V.ex&&V.ex.id===exId?V.ex:null);
@@ -3620,7 +3666,7 @@ app.addEventListener("input",e=>{
   const t=e.target;
   if(t.id==="exname"||t.id==="lname")V.draft[t.id]=t.value;
   else if(t.id==="em")V.authEmail=t.value;
-  else if(t.id==="home-q"){V.homeQ=t.value;renderHomeSearch();}
+  else if(t.id==="home-q"){     V.homeQ=t.value;     clearTimeout(t._srchT);     t._srchT=setTimeout(()=>{ renderHomeSearch(); }, 200);   }
   else if(t.id==="adm-all-q"){V.admAllQ=t.value;renderAdmSearch();}
   else if(t.id==="usr-q"){V.usrQ=t.value;renderUserList();}
   else if(t.id==="ulog-q"){V.ulog.q=t.value;renderUsageLogList();}
