@@ -443,7 +443,8 @@ function watchUserDoc(){
     });
     Object.keys(locMap).forEach(id=>{if(delAll.includes(id))removeRunLocal(id);else mergedList.push(locMap[id]);});
     S.exams=mergedList;
-    if(!finishingCount&&!pendingTx.length&&!recomputingMine){
+    const hasLocalUnsaved = finishingCount > 0 || pendingTx.length > 0 || recomputingMine || saveFailing || hasFavPending();
+    if(!hasLocalUnsaved){
       if(PROG_STATE_FIELDS.some(k=>JSON.stringify(srv[k]||{})!==JSON.stringify(S[k]||{}))){
         PROG_STATE_FIELDS.forEach(k=>{S[k]=srv[k];});
         changed=true;listStale=true;
@@ -503,6 +504,7 @@ function computeResultStats(ex){
 }
 function applyFinish(st,ex){
   let c=0,w=0;
+  const exTime = ex.finishedAt || ex.at || Date.now();
   const revH=ex.homeRev?String(ex.homeRev):null,revF=ex.favRev?String(ex.favRev):null;
   const hSeen=revH?(revH==="1"?(st.homeRound=st.homeRound||{}):((st.homeRevs=st.homeRevs||{})[revH]=(st.homeRevs[revH]||{}))):null;
   const hWr=revH?((st.homeRevWrong=st.homeRevWrong||{})[revH]=(st.homeRevWrong[revH]||{})):null;
@@ -511,15 +513,27 @@ function applyFinish(st,ex){
   (ex.ids||[]).forEach(id=>{
     const a=(ex.a||{})[id];if(a===undefined||!BY[id])return;
     const ok=a===BY[id].a;
+    const aTime=(ex.ansAt&&ex.ansAt[id])||exTime;
     st.seen[id]=1;const s3=st.st[id]=st.st[id]||[0,0];
-    if(ok){s3[0]++;c++;delete st.wrong[id];}else{s3[1]++;w++;st.wrong[id]=1;}
-    if(hSeen){hSeen[id]=1;if(ok)delete hWr[id];else hWr[id]=1;}
-    if(fSeen){fSeen[id]=1;if(ok)delete fWr[id];else fWr[id]=1;}
+    if(ok){
+      s3[0]++;c++;delete st.wrong[id];
+    }else{
+      s3[1]++;w++;
+      st.wrong[id]={a:a,at:aTime};
+    }
+    if(hSeen){
+      hSeen[id]=1;
+      if(ok)delete hWr[id];else hWr[id]={a:a,at:aTime};
+    }
+    if(fSeen){
+      fSeen[id]=1;
+      if(ok)delete fWr[id];else fWr[id]={a:a,at:aTime};
+    }
   });
   if(revH){st.homeRevSt=st.homeRevSt||{};const hr=st.homeRevSt[revH]=st.homeRevSt[revH]||[0,0];hr[0]+=c;hr[1]+=w;}
   if(revF){st.favRevSt=st.favRevSt||{};const fr=st.favRevSt[revF]=st.favRevSt[revF]||[0,0];fr[0]+=c;fr[1]+=w;}
   const r=ex.r||computeResultStats(ex);
-  st.hist.unshift({d:ex.finishedAt||ex.at,t:ex.name,n:r.n,c:r.c,w:r.w,sc:r.sc});st.hist=st.hist.slice(0,30);
+  st.hist.unshift({d:exTime,t:ex.name,n:r.n,c:r.c,w:r.w,sc:r.sc});st.hist=st.hist.slice(0,30);
 }
 function computeProgressFromAttempts(attempts,srvFallback){
   const active=(attempts||[]).filter(ex=>ex&&!ex.deletedAt&&!ex.mtTrashedAt).sort((a,b)=>(a.finishedAt||a.at||0)-(b.finishedAt||b.at||0));
@@ -653,9 +667,13 @@ function checkExpiredModelTests(){
   if(!draftsReady||!UID||!DB||!STATE_OK||!Q.length||!MT_LIST.length)return;
   const now=Date.now();let changed=false;
   S.exams.slice().forEach(x=>{
-    if(!x||x.status==="done"||!x.mtId)return;
+    if(!x||x.status==="done"||x._finishing||!x.mtId)return;
     const mt=MT_LIST.find(m=>m.id===x.mtId);
-    if(mt&&mt.endAt<=now){finalizeExamObject(x,true,mt.endAt);if(V.ex&&V.ex.id===x.id&&V.screen==="exam")navReplace(()=>{V.screen="result";});changed=true;}
+    if(mt&&mt.endAt<=now){
+      finalizeExamObject(x,true,mt.endAt);
+      if(V.ex&&V.ex.id===x.id&&V.screen==="exam")navReplace(()=>{V.screen="result";});
+      changed=true;
+    }
   });
   if(changed)safeRender();
 }
@@ -971,9 +989,12 @@ function parseMcqFilter(str){
 function mcqMatch(f,x,anyPrefix){const id=String(x.id).toLowerCase();if(f.ids[id])return true;const m=id.match(/^(.*?)(\d+)$/);if(!m)return false;const n=+m[2];if(anyPrefix&&f.ids[String(n)])return true;return f.ranges.some(r=>((anyPrefix&&!r.p)||r.p===m[1])&&n>=r.lo&&n<=r.hi);}
 function reservedIds(){const r={};S.exams.forEach(x=>{if(x.status!=="done")(x.ids||[]).forEach(id=>{r[id]=1;});});return r;}
 function homeMatchQ(x,mf,rsv,revSeen,revWr,pMode){
-  if(mf&&!mcqMatch(mf,x))return false;if(V.cfg.inst&&insts.includes(V.cfg.inst)&&x.i!==V.cfg.inst)return false;
+  if(mf&&!mcqMatch(mf,x))return false;
+  if(V.cfg.inst && String(x.i||"").trim() !== String(V.cfg.inst).trim()) return false;
   if(rsv[x.id])return false;
-  if(pMode==="new")return !revSeen[x.id];if(pMode==="wrong")return !!revWr[x.id];return true;
+  if(pMode==="new")return !revSeen[x.id];
+  if(pMode==="wrong")return !!revWr[x.id];
+  return true;
 }
 function pool(){
   const c=V.cfg,mf=parseMcqFilter(c.mcq),rsv=reservedIds(),revId=curRevId("home"),revSeen=getRevMap("home",revId),revWr=getRevWrongMap("home",revId);
@@ -1041,7 +1062,7 @@ function favMatchQ(x,fDiff,rsv,revSeen,revWr,fp){
 function favMatchedPool(){
   let fDiff=V.favDiffFilter||"fav";const fp=V.cfg.favPool||"new";if(fDiff==="all")fDiff="fav";
   const rsv=reservedIds(),revId=curRevId("fav"),revSeen=getRevMap("fav",revId),revWr=getRevWrongMap("fav",revId);
-  return Q.filter(x=>favMatchQ(x,fDiff,rsv,revSeen,revWr,fp)&&lsOn("fav",x.s+"||"+x.t));
+  return Q.filter(x=>favMatchQ(x,fDiff,rsv,revSeen,revWr,fp)&&(V.lsel&&V.lsel.fav?lsOn("fav",x.s+"||"+x.t):true));
 }
 function favStartText(pFav){
   const c=V.cfg,fp=c.favPool||"new";
@@ -1110,14 +1131,26 @@ function syncExamTimer(){
     V.ex.left=Math.max(0,(V.ex.left!=null?V.ex.left:V.ex.dur)-1);V.ex.updatedAt=Date.now();
     const el=document.getElementById("ex-timer");if(el){el.textContent="⏱ "+fmtSec(V.ex.left);el.style.color=V.ex.left<=30?"var(--bad)":"var(--accent)";}
     saveRunLocal(V.ex);if(++exPingTick>=20){exPingTick=0;saveRunExam(V.ex,false);}
-    if(V.ex.left<=0){stopExamTimer();finish(true);}
+    if(V.ex.left<=0){
+      stopExamTimer();
+      // শেষ মুহূর্তে কোনো উত্তরের সেভ পেন্ডিং থাকলে তা ফিনিশ করার জন্য সামান্য বিলম্ব
+      setTimeout(()=>finish(true), 150);
+    }
   },1000);
 }
 function begin(ids,title,extraOpt){
   extraOpt=extraOpt||{};
+  // আগের চলমান কোনো পরীক্ষা থাকলে তার স্টেট নিরাপদে সেভ করে রাখা
+  if(V.ex && V.ex.status!=="done"){
+    saveRunLocal(V.ex);
+    saveRunExam(V.ex, true);
+  }
   const dur=extraOpt.dur!=null?extraOpt.dur:(V.cfg.timer?ids.length*SEC_PER_Q:0),neg=extraOpt.neg!=null?extraOpt.neg:NEG;
   const ex={id:extraOpt.id||("e"+Date.now().toString(36)),name:title||"পরীক্ষা",at:Date.now(),updatedAt:Date.now(),dirtyCount:0,ids,a:{},ansAt:{},status:"running",dur,left:dur,reveal:extraOpt.reveal||V.cfg.reveal||"instant",showTopic:extraOpt.showTopic!==undefined?extraOpt.showTopic:!!V.cfg.showTopic,mtId:extraOpt.mtId||null,favRev:extraOpt.favRev||null,homeRev:extraOpt.homeRev||null,lock:!!extraOpt.lock,neg,mode:extraOpt.mode||"mixed"};
-  S.exams.unshift(ex);V.exSubj="";V.exPaused=false;saveRunLocal(ex);saveRunExam(ex,true);
+  S.exams = runningExamsOnly(S.exams).filter(x=>x.id!==ex.id);
+  S.exams.unshift(ex);
+  V.exSubj="";V.exPaused=false;V.showAllExp=false;
+  saveRunLocal(ex);saveRunExam(ex,true);
   logUsage("exam_start",{id:ex.id,name:ex.name,n:ids.length,mtId:ex.mtId||null,favRev:ex.favRev||null,homeRev:ex.homeRev||null});
   navPush(()=>{V.ex=ex;V.filter="all";V.title=ex.name;V.screen="exam";});
 }
@@ -1245,8 +1278,7 @@ function navPush(fn){history.replaceState(snap(),"","#"+V.tab);fn();render();app
 function navReplace(fn){fn();render();app.scrollTop=0;history.replaceState(snap(),"","#"+V.tab);}
 const stepBack=()=>history.back();
 function goTab(tab){
-  const rst=()=>{Object.assign(V,{screen:null,edit:null,admReqs:false,reqRev:null,admMT:false,admMTCreate:false,admMTView:null,admPickKey:null,admHist:false,admLog:false,admTopics:false,mtFolderOpen:false,trashOpen:false,usrTrashOpen:false,adm:null,usrSel:null,usrExam:null,reqId:null,exPaused:false,uWrongSel:{}});V.histState.folder=null;V.histState.conflict=null;};
-  if(tab===V.tab){if(V.screen||V.edit||V.admReqs||V.admMT||V.admMTCreate||V.admMTView||V.admPickKey||V.admHist||V.admLog||V.admTopics||V.mtFolderOpen||V.trashOpen||V.usrTrashOpen||V.adm||V.usrSel)navPush(rst);return;}
+  const rst=()=>{Object.assign(V,{screen:null,edit:null,admReqs:false,reqRev:null,admMT:false,admMTCreate:false,admMTView:null,admPickKey:null,admHist:false,admLog:false,admTopics:false,mtFolderOpen:false,trashOpen:false,usrTrashOpen:false,adm:null,usrSel:null,usrExam:null,reqId:null,exPaused:false,uWrongSel:{},showAllExp:false,rev:{}});V.histState.folder=null;V.histState.conflict=null;};  if(tab===V.tab){if(V.screen||V.edit||V.admReqs||V.admMT||V.admMTCreate||V.admMTView||V.admPickKey||V.admHist||V.admLog||V.admTopics||V.mtFolderOpen||V.trashOpen||V.usrTrashOpen||V.adm||V.usrSel)navPush(rst);return;}
   navPush(()=>{V.tab=tab;rst();if(tab!=="users")stopUsersWatch();if(tab==="users")V.usrList=null;if(tab==="admin"&&ADMIN){loadPendingCount();watchMTRestoreReqs();}});
 }
 window.addEventListener("popstate",e=>{if(e.state&&e.state.tab)applyState(e.state);});
@@ -1523,6 +1555,11 @@ function examsView(){
 }
 const wrongList=()=>Object.keys(S.wrong).filter(id=>BY[id]).map(id=>BY[id]);
 function latestAnswerInfo(exams,id){
+  // ১. সরাসরি স্টেটে সংরক্ষিত তথ্য চেক (সুপারফাস্ট এবং মেমরি পেজিনেশন স্বাধীন)
+  if(S.wrong && S.wrong[id] && typeof S.wrong[id]==="object" && S.wrong[id].a!==undefined){
+    return {ans: S.wrong[id].a, time: S.wrong[id].at || 0};
+  }
+  // ২. পুরনো ডেটার জন্য ব্যাকআপ ফলব্যাক (Attempt হিস্ট্রি থেকে খোঁজা)
   const list=(exams||[]).filter(x=>x&&!x.deletedAt&&!x.mtTrashedAt).slice().sort((a,b)=>(b.finishedAt||b.at||0)-(a.finishedAt||a.at||0));
   for(let i=0;i<list.length;i++){
     if(list[i].a&&list[i].a[id]!==undefined){
@@ -3339,7 +3376,11 @@ app.addEventListener("click",e=>{
   if(act==="attmore")return loadMoreAttempts(false);if(act==="uattmore")return loadUserAttempts(V.usrSel,false);
   if(act==="resume"||act==="exres"){
     const exId=t.dataset.exid,ex=S.exams.find(x=>x.id===exId)||V.att.items.find(x=>x.id===exId)||V.mtAtt.items.find(x=>x.id===exId)||(V.justDone&&V.justDone[exId]);
-    if(ex)navPush(()=>{V.ex=ex;V.exPaused=false;V.title=ex.name;V.filter="all";V.screen=(act==="resume"&&ex.status!=="done")?"exam":"result";});return;
+    if(ex){
+      V.exPaused=false;
+      navPush(()=>{V.ex=ex;V.exPaused=false;V.title=ex.name;V.filter="all";V.screen=(act==="resume"&&ex.status!=="done")?"exam":"result";});
+    }
+    return;
   }
   if(act==="exdel"){
     const exId=t.dataset.exid,tgt=S.exams.find(x=>x.id===exId)||V.att.items.find(x=>x.id===exId)||V.mtAtt.items.find(x=>x.id===exId)||(V.justDone&&V.justDone[exId]);if(!tgt)return;
@@ -3419,7 +3460,20 @@ app.addEventListener("click",e=>{
   if(act==="hist-cf-cancel"){V.histState.conflict=null;return render();}
   if(t.dataset.fav){const id=t.dataset.fav;if(S.fav[id]){delete S.fav[id];queueFavChange("fav",id,0);}else{S.fav[id]=1;queueFavChange("fav",id,1);}flushPendingFavs(false);t.textContent=S.fav[id]?"★":"☆";return;}
   if(t.dataset.k!==undefined)return answer(t.dataset.id,+t.dataset.k);
-  if(t.id==="start"){const p=pool(),ids=pickHomeIds(p);if(!ids.length)return;const nm=((document.getElementById("exname")||{}).value||"").trim(),revTag=curRevId("home");return begin(ids,nm||("পরীক্ষা – Rev "+revTag+" · "+new Date().toLocaleDateString("en-GB")),{mode:V.cfg.mode||"subject",homeRev:revTag});}
+  if(t.id==="start"){
+    const p=pool(), ids=pickHomeIds(p);
+    if(!ids.length) return;
+    const nmInput = ((document.getElementById("exname")||{}).value||"").trim();
+    const revTag = curRevId("home");
+    const dStr = new Date().toLocaleDateString("en-GB");
+    const exTitle = nmInput || ("পরীক্ষা (Rev "+bn(revTag)+") – "+bn(dStr));
+    return begin(ids, exTitle, {
+      mode: V.cfg.mode || "subject",
+      homeRev: revTag,
+      neg: NEG,
+      dur: V.cfg.timer ? ids.length * SEC_PER_Q : 0
+    });
+  }
   if(t.id==="quit")return finish(false);if(t.id==="redo")return begin(shuffle(V.ex.bad),"ভুলগুলো আবার",{homeRev:V.ex.homeRev||null,favRev:V.ex.favRev||null});
   if(t.dataset.filter){V.filter=t.dataset.filter;return render();}
   if(t.dataset.go){
@@ -3549,7 +3603,14 @@ app.addEventListener("change",e=>{
     else if(t.dataset.lgrp){const gq=t.dataset.lgrp.split("||");Q.forEach(x=>{if(x.s===gq[0]&&gname(x)===gq[1]&&S[k][x.id])m[x.s+"||"+x.t]=t.checked;});}
     const y=app.scrollTop;render();app.scrollTop=y;return;
   }
-  if(t.dataset.cfg){c[t.dataset.cfg]=t.type==="checkbox"?t.checked:t.value;savePrefs(false);}
+  if(t.dataset.cfg){
+    c[t.dataset.cfg]=t.type==="checkbox"?t.checked:t.value;
+    savePrefs(false);
+    // রিভিশন বা পুল বদলালে সাথে সাথে লাইভ কাউন্টার ও টপিক লিস্ট আপডেট করা
+    if(t.dataset.cfg==="homeRevId" || t.dataset.cfg==="pool" || t.dataset.cfg==="inst"){
+      const y=app.scrollTop; render(); app.scrollTop=y; return;
+    }
+  }
   else if(t.dataset.top){c.topics[t.dataset.top]=t.checked;savePrefs(false);}
   else if(t.dataset.sub){Q.forEach(x=>{if(x.s===t.dataset.sub)c.topics[x.s+"||"+x.t]=t.checked;});savePrefs(false);}
   const y=app.scrollTop;render();app.scrollTop=y;
