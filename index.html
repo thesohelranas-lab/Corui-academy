@@ -127,11 +127,11 @@ const IMP_FIELDS=["s","t","q","o","a","i","y","bn","e","ex","rule","explText","d
 const DEFAULT_CFG={topics:{},subN:{},pool:"new",homeRevId:"1",inst:"",mcq:"",n:10,order:"rand",mode:"subject",showTopic:false,reveal:"instant",timer:true,favPool:"new",favRevId:"1",favN:20,favOrder:"rand",favMode:"subject",favSubN:{}};
 
 let ADMIN=false,Q=[],RAW={},BY={},insts=[],MT_LIST=[],MT_TRASH=[],TOPIC_LIST=[],QERR="";
-let QMETA={qUpd:0,scoreVer:0,totalCount:null,fullSyncAt:0},CACHE_VER=2,fullSyncTriedKey="";
+let QMETA={qUpd:0,scoreVer:0,totalCount:null,fullSyncAt:0},CACHE_VER=2,CACHE_MAX_UPD=0,fullSyncTriedKey="";
 let UID=null,DB=null,booted=false,draftsReady=false;
-let prefsTimer=null,favTimer=null,runSaveTimer=null,draftTimer=null,hbTimer=null,retryT=null,exTimer=null,exPingTick=0;
-let usrUnsub=null,reqUnsub=null,mtUnsub=null,userDocUnsub=null,qMetaUnsub=null,topicsUnsub=null,activeAttUnsub=null,mtRestUnsub=null,stuEditUnsub=null,stuRestUnsub=null;
-let STATE_OK=false,saveFailing=false,finishingCount=0,pendingTx=[],APPLIED=[],prefsDirty=false,runDirty=false,recomputingMine=false,loadingQNow=false;
+let prefsTimer=null,favTimer=null,runSaveTimer=null,draftTimer=null,hbTimer=null,expMtTimer=null,retryT=null,exTimer=null,exPingTick=0;
+let usrUnsub=null,reqUnsub=null,mtUnsub=null,userDocUnsub=null,revUnsub=null,qMetaUnsub=null,topicsUnsub=null,activeAttUnsub=null,mtRestUnsub=null,stuEditUnsub=null,stuRestUnsub=null;
+let STATE_OK=false,saveFailing=false,finishingCount=0,committingIds={},pendingTx=[],APPLIED=[],prefsDirty=false,runDirty=false,recomputingMine=false,loadingQNow=false;
 let S={seen:{},wrong:{},fav:{},favRound:{},favRevs:{},favRevWrong:{},favRevSt:{},homeRound:{},homeRevs:{},homeRevWrong:{},homeRevSt:{},st:{},hist:[],exams:[],lang:"en",theme:"auto",cfg:null,lastScoreSync:0,stuNotifSeenAt:0};
 let V_AUTH={mode:"login",msg:"",ok:false};
 const app=document.getElementById("app");
@@ -164,7 +164,16 @@ function hs(s){let n=5381;for(let j=0;j<s.length;j++)n=((n<<5)+n+s.charCodeAt(j)
 const normKey=s=>String(s||"").toLowerCase().replace(/\s+/g," ").trim();
 const simKey=s=>String(s==null?"":s).toLowerCase().replace(/['"“”‘’`]/g,"").replace(/[_.…\-—]{2,}/g," _ ").replace(/(^|\s)_+(\s|$)/g," _ ").replace(/[?!.,;:()\[\]{}\/\\—\-\u0964]/g," ").replace(/\s+/g," ").trim();
 const fullSimKey=(q,o)=>simKey(q)+"|"+(o||[]).map(x=>simKey(String(x==null?"":x))).join("|");
-function setQuestions(arr){Q=arr;BY={};insts=[];Q.forEach(x=>{if(!x.id)x.id=hs((x.q||"")+(x.o||[]).join("|"));BY[x.id]=x;if(x.i&&!insts.includes(x.i))insts.push(x.i);});}
+function setQuestions(arr){
+  Q=arr;BY={};insts=[];
+  Q.forEach(x=>{
+    if(!x.id)x.id=hs((x.q||"")+(x.o||[]).join("|"));
+    x._srch=(x.q+" "+(x.o||[]).join(" ")+" "+x.t+" "+x.s+" "+(x.i||"")+" "+(x.y||"")+" "+(x.bn||"")+" "+(x.e||"")+" "+(x.explText||"")+" "+x.id).toLowerCase();
+    x._sim=simKey(x.q);
+    BY[x.id]=x;
+    if(x.i&&!insts.includes(x.i))insts.push(x.i);
+  });
+}
 const bn=n=>(S.lang||"en")==="en"?String(n):String(n).replace(/\d/g,d=>"০১২৩৪৫৬৭৮৯"[d]);
 const optL=()=>(S.lang||"en")==="en"?["A","B","C","D"]:["ক","খ","গ","ঘ"];
 const fmt=ms=>{const d=new Date(ms);return bn(d.toLocaleDateString("en-GB"))+" "+bn(d.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"}));};
@@ -172,7 +181,7 @@ const fmtDay=ms=>bn(new Date(ms).toLocaleDateString("en-GB"));
 function fmtSec(sec){sec=Math.max(0,Math.floor(sec||0));const m=Math.floor(sec/60),s=sec%60;return bn((m<10?"0":"")+m+":"+(s<10?"0":"")+s);}
 function toLocalInput(ms){const d=new Date(ms),p=n=>(n<10?"0":"")+n;return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+"T"+p(d.getHours())+":"+p(d.getMinutes());}
 function shuffle(a){a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1)),t=a[i];a[i]=a[j];a[j]=t;}return a;}
-function clean(x){const c=JSON.parse(JSON.stringify(x));delete c.id;delete c._finishing;delete c.dirtyCount;delete c.pendingFinish;Object.keys(c).forEach(k=>{if(c[k]===""||c[k]===null||(Array.isArray(c[k])&&!c[k].length))delete c[k];});return c;}
+function clean(x){const c=JSON.parse(JSON.stringify(x));delete c.id;delete c._finishing;delete c.dirtyCount;delete c.pendingFinish;delete c._srch;delete c._sim;Object.keys(c).forEach(k=>{if(c[k]===""||c[k]===null||(Array.isArray(c[k])&&!c[k].length))delete c[k];});return c;}
 const normalize=d=>{d=d||{};return {seen:d.seen||{},wrong:d.wrong||{},fav:d.fav||{},favRound:d.favRound||{},favRevs:d.favRevs||{},favRevWrong:d.favRevWrong||{},favRevSt:d.favRevSt||{},homeRound:d.homeRound||{},homeRevs:d.homeRevs||{},homeRevWrong:d.homeRevWrong||{},homeRevSt:d.homeRevSt||{},st:d.st||{},hist:d.hist||[],exams:d.exams||[],runMap:d.runMap||{},lang:d.lang||"en",theme:d.theme||"auto",cfg:d.cfg||null,lastScoreSync:d.lastScoreSync||0,stuNotifSeenAt:d.stuNotifSeenAt||0};};
 function applyCfgFromState(){
   const src=S.cfg||{};V.cfg=Object.assign({},DEFAULT_CFG,src,{topics:Object.assign({},src.topics||{}),subN:Object.assign({},src.subN||{}),favSubN:Object.assign({},src.favSubN||{})});
@@ -191,6 +200,7 @@ const mtById=id=>MT_LIST.concat(MT_TRASH).find(x=>x.id===id)||null;
 
 /* ===== রিভিশন হেল্পার (Season ভিত্তিক: Seen, Wrong, Accuracy) ===== */
 const REV_KEYS={fav:{cfg:"favRevId",rnd:"favRound",revs:"favRevs",wr:"favRevWrong",st:"favRevSt"},home:{cfg:"homeRevId",rnd:"homeRound",revs:"homeRevs",wr:"homeRevWrong",st:"homeRevSt"}};
+const REV_STATE_FIELDS=["favRound","favRevs","favRevWrong","favRevSt","homeRound","homeRevs","homeRevWrong","homeRevSt"];
 function curRevId(scope){const k=REV_KEYS[scope||"fav"];return String((V.cfg&&V.cfg[k.cfg])||"1").replace(/[^0-9]/g,"")||"1";}
 function getRevMap(scope,revId){
   const k=REV_KEYS[scope||"fav"];revId=String(revId||curRevId(scope));
@@ -207,8 +217,35 @@ function availableRevs(scope){
   const cur=curRevId(scope);if(/^\d+$/.test(cur))set[cur]=1;
   return Object.keys(set).sort((a,b)=>(+a)-(+b));
 }
+function applyRevsToState(target,revDocs){
+  REV_STATE_FIELDS.forEach(k=>{target[k]={};});
+  (revDocs||[]).forEach(d=>{
+    if(!d||!d.scope||!d.revId)return;
+    const sc=d.scope==="fav"?"fav":"home",rid=String(d.revId),k=REV_KEYS[sc];
+    if(rid==="1")target[k.rnd]=d.seen||{};else{target[k.revs]=target[k.revs]||{};target[k.revs][rid]=d.seen||{};}
+    target[k.wr]=target[k.wr]||{};target[k.wr][rid]=d.wrong||{};
+    target[k.st]=target[k.st]||{};target[k.st][rid]=d.st||[0,0];
+  });
+}
+function extractRevDocPayloads(stObj){
+  const out={};
+  ["home","fav"].forEach(sc=>{
+    const k=REV_KEYS[sc],ids={};
+    if(Object.keys(stObj[k.rnd]||{}).length)ids["1"]=1;
+    Object.keys(stObj[k.revs]||{}).forEach(r=>{ids[r]=1;});
+    Object.keys(stObj[k.wr]||{}).forEach(r=>{ids[r]=1;});
+    Object.keys(stObj[k.st]||{}).forEach(r=>{ids[r]=1;});
+    Object.keys(ids).forEach(rid=>{
+      const seen=(rid==="1")?(stObj[k.rnd]||{}):((stObj[k.revs]&&stObj[k.revs][rid])||{});
+      const wrong=(stObj[k.wr]&&stObj[k.wr][rid])||{};
+      const st=(stObj[k.st]&&stObj[k.st][rid])||[0,0];
+      out[sc+"_"+rid]={scope:sc,revId:rid,seen,wrong,st};
+    });
+  });
+  return out;
+}
 
-/* ===== ২. LocalStorage ক্যাশ, পেন্ডিং কিউ ও চলমান পরীক্ষা ===== */
+/* ===== ২. LocalStorage + IndexedDB ক্যাশ, পেন্ডিং কিউ ও চলমান পরীক্ষা ===== */
 const runKey=u=>"corui_run_"+u,cacheKey=u=>"corui_cache_"+u,favQKey=u=>"corui_favq_"+u;
 function readRunLocal(u){if(!u)return {exams:{}};try{const p=JSON.parse(localStorage.getItem(runKey(u))||"null");return p&&p.exams&&typeof p.exams==="object"?p:{exams:{}};}catch(e){return {exams:{}};}}
 function writeRunLocal(u,obj){if(!u)return;try{if(!Object.keys(obj.exams||{}).length)localStorage.removeItem(runKey(u));else localStorage.setItem(runKey(u),JSON.stringify(obj));}catch(e){}}
@@ -222,30 +259,22 @@ function applyFavQueueToState(st,u){const fq=readFavQueue(u);Object.keys(fq.fav|
 
 function saveStateCache(){
   if(!UID)return;
-  try{
-    const attCache=(V.att.items?V.att.items.slice(0,8):[]).concat(V.mtAtt.items?V.mtAtt.items.slice(0,5):[]);
-    const payload = JSON.stringify({
-      at:Date.now(),
-      state:{seen:S.seen,wrong:S.wrong,fav:S.fav,favRound:S.favRound,favRevs:S.favRevs,favRevWrong:S.favRevWrong,favRevSt:S.favRevSt,homeRound:S.homeRound,homeRevs:S.homeRevs,homeRevWrong:S.homeRevWrong,homeRevSt:S.homeRevSt,st:S.st,hist:(S.hist||[]).slice(0,15),lang:S.lang,theme:S.theme,cfg:S.cfg,lastScoreSync:S.lastScoreSync||0,stuNotifSeenAt:S.stuNotifSeenAt||0},
-      attCache
-    });
-    localStorage.setItem(cacheKey(UID), payload);
-  }catch(e){
-    // কোটা পূর্ণ হয়ে গেলে ক্র্যাশ রোধ করে শুধুমাত্র প্রোগ্রেস ও কনফিগ সেইভ রাখা
-    try{
-      const slimPayload = JSON.stringify({
-        at:Date.now(),
-        state:{seen:S.seen,wrong:S.wrong,fav:S.fav,st:S.st,lang:S.lang,theme:S.theme,cfg:S.cfg},
-        attCache:[]
-      });
-      localStorage.setItem(cacheKey(UID), slimPayload);
-    }catch(err){}
-  }
+  const attCache=(V.att.items?V.att.items.slice(0,8):[]).concat(V.mtAtt.items?V.mtAtt.items.slice(0,5):[]);
+  idbPut("state_"+UID,{
+    at:Date.now(),
+    state:{seen:S.seen,wrong:S.wrong,fav:S.fav,favRound:S.favRound,favRevs:S.favRevs,favRevWrong:S.favRevWrong,favRevSt:S.favRevSt,homeRound:S.homeRound,homeRevs:S.homeRevs,homeRevWrong:S.homeRevWrong,homeRevSt:S.homeRevSt,st:S.st,hist:(S.hist||[]).slice(0,15),lang:S.lang,theme:S.theme,cfg:S.cfg,lastScoreSync:S.lastScoreSync||0,stuNotifSeenAt:S.stuNotifSeenAt||0},
+    attCache
+  });
 }
 function loadStateCache(u){
-  if(!u)return false;
-  try{
-    const p=JSON.parse(localStorage.getItem(cacheKey(u))||"null");if(!p||!p.state)return false;
+  if(!u)return Promise.resolve(false);
+  return idbGet("state_"+u).then(p=>{
+    if(!p||!p.state){
+      try{const raw=localStorage.getItem(cacheKey(u));if(raw){p=JSON.parse(raw);localStorage.removeItem(cacheKey(u));}}catch(e){}
+    }else{
+      try{localStorage.removeItem(cacheKey(u));}catch(e){}
+    }
+    if(!p||!p.state)return false;
     S=normalize(p.state);applyFavQueueToState(S,u);applyCfgFromState();applyTheme();
     if(Array.isArray(p.attCache)&&p.attCache.length&&!V.att.loaded){
       V.att.items=p.attCache.filter(x=>x&&!x.mtId&&!x.deletedAt&&!x.mtTrashedAt);
@@ -253,7 +282,7 @@ function loadStateCache(u){
       V.mtAtt.items.forEach(x=>{V.mtAttended[x.mtId]=x;});
     }
     return true;
-  }catch(e){return false;}
+  }).catch(()=>false);
 }
 
 const runningExamsOnly=list=>(list||[]).filter(x=>x&&x.status!=="done").map(x=>{const c=JSON.parse(JSON.stringify(x));delete c._finishing;delete c.dirtyCount;delete c.pendingFinish;return c;});
@@ -284,7 +313,7 @@ function saveBar(msg){
 const hasFavPending=()=>Object.keys(readFavQueue(UID).fav).length>0;
 const checkSaveClear=()=>{if(!saveFailing&&!pendingTx.length&&!hasFavPending()&&STATE_OK)saveBar("");};
 function saveFail(on,customMsg){saveFailing=on;if(on){saveBar(customMsg||"⚠ সেভ হয়নি। নেট চেক করুন, আবার চেষ্টা চলছে…");clearTimeout(retryT);retryT=setTimeout(retryAll,8000);}else checkSaveClear();}
-const hasPendingSaves=()=>!!(UID&&(finishingCount>0||pendingTx.length||saveFailing||prefsTimer||favTimer||runSaveTimer||draftTimer||hasFavPending()));
+const hasPendingSaves=()=>!!(UID&&(finishingCount>0||pendingTx.length||saveFailing||prefsTimer||favTimer||runSaveTimer||draftTimer||runDirty||prefsDirty||hasFavPending()));
 window.addEventListener("beforeunload",e=>{if(hasPendingSaves()){const msg="সেভ বাকি আছে! এখন বন্ধ করলে সর্বশেষ ডেটা হারাতে পারে।";e.preventDefault();e.returnValue=msg;return msg;}});
 
 function patchUserFields(u,ops){
@@ -318,7 +347,8 @@ function flushPendingFavs(immediate){
   favTimer=setTimeout(run,350);return Promise.resolve();
 }
 function savePrefs(immediate){
-  if(!UID||!DB||!STATE_OK)return Promise.resolve();
+  if(!UID||!DB)return Promise.resolve();
+  if(!STATE_OK){prefsDirty=true;saveStateCache();return Promise.resolve();}
   const u=UID,d=DB;
   const flush=()=>{
     prefsTimer=null;S.cfg=Object.assign({},V.cfg);saveStateCache();
@@ -331,7 +361,8 @@ function savePrefs(immediate){
   prefsTimer=setTimeout(flush,400);return Promise.resolve();
 }
 function saveRunExam(ex,immediate){
-  if(!UID||!DB||!STATE_OK||!ex||!ex.id||ex.status==="done")return Promise.resolve();
+  if(!UID||!DB||!ex||!ex.id||ex.status==="done")return Promise.resolve();
+  if(!STATE_OK){runDirty=true;return Promise.resolve();}
   const u=UID,copy=JSON.parse(JSON.stringify(ex));
   delete copy._finishing;delete copy.dirtyCount;delete copy.pendingFinish;
   const send=()=>{
@@ -355,9 +386,17 @@ function flushPendingRunningExams(){
   const ps=[];
   if(favTimer||hasFavPending())ps.push(flushPendingFavs(true));
   if(V.ex&&V.ex.status!=="done"){saveRunLocal(V.ex);if(V.ex.lock)ps.push(saveDraft(V.ex,true));ps.push(saveRunExam(V.ex,true));}
-  else if(runSaveTimer||runDirty){const r0=S.exams.find(x=>x.status!=="done");if(r0)ps.push(saveRunExam(r0,true));}
+  else if(runSaveTimer||runDirty){S.exams.filter(x=>x.status!=="done").forEach(rx=>ps.push(saveRunExam(rx,true)));}
   if(prefsTimer||prefsDirty)ps.push(savePrefs(true));
   return Promise.all(ps);
+}
+function flushLeavingExam(){
+  if(V.screen==="exam"&&V.ex&&V.ex.status!=="done"){
+    V.ex.updatedAt=Date.now();
+    saveRunLocal(V.ex);
+    if(V.ex.lock)saveDraft(V.ex,true);
+    saveRunExam(V.ex,true);
+  }
 }
 function retryAll(){
   if(!UID||!DB)return;
@@ -372,21 +411,28 @@ function retryAll(){
       if(!STATE_OK)return;
       mergeLocalRunningExams();loadDrafts().then(()=>{checkExpiredModelTests();render();});
       flushPendingFavs(true);if(prefsDirty||prefsTimer)savePrefs(true);
-      if(runDirty||runSaveTimer){const r0=S.exams.find(x=>x.status!=="done");if(r0)saveRunExam(r0,true);}
+      if(runDirty||runSaveTimer){S.exams.filter(x=>x.status!=="done").forEach(rx=>saveRunExam(rx,true));}
       if(pendingTx.length)retryAll();
     });return;
   }
   if(hasFavPending()||favTimer)flushPendingFavs(true);
   if(prefsDirty||prefsTimer)savePrefs(true);
-  if(runDirty||runSaveTimer){const r1=S.exams.find(x=>x.status!=="done");if(r1)saveRunExam(r1,true);}
+  if(runDirty||runSaveTimer){S.exams.filter(x=>x.status!=="done").forEach(rx=>saveRunExam(rx,true));}
   const list=pendingTx.slice();pendingTx=[];
   list.forEach(p=>{if(p.kind==="finish"){if(!Q.length){pendingTx.push(p);saveFail(true);}else commitFinish(p.ex);}else txProgress(p.mut,p.key);});
 }
-window.addEventListener("online",()=>{if(!STATE_OK||saveFailing||pendingTx.length||hasFavPending()||!Q.length||V.att.err||V.mtAtt.err||V.trash.err)retryAll();});
+window.addEventListener("online",()=>{if(!STATE_OK||saveFailing||pendingTx.length||hasFavPending()||runDirty||prefsDirty||!Q.length||V.att.err||V.mtAtt.err||V.trash.err)retryAll();});
 
 const pingPresence=on=>(!UID||!DB)?Promise.resolve():DB.collection("users").doc(UID).set({lastActive:Date.now(),online:!!on,email:((firebase.auth().currentUser)||{}).email||""},{merge:true}).catch(()=>{});
-function startPresence(){stopPresence();pingPresence(true);hbTimer=setInterval(()=>{if(document.visibilityState==="visible")pingPresence(true);},45000);}
-function stopPresence(){if(hbTimer){clearInterval(hbTimer);hbTimer=null;}}
+function startPresence(){
+  stopPresence();pingPresence(true);
+  hbTimer=setInterval(()=>{if(document.visibilityState==="visible")pingPresence(true);},45000);
+  expMtTimer=setInterval(()=>{checkExpiredModelTests();},15000);
+}
+function stopPresence(){
+  if(hbTimer){clearInterval(hbTimer);hbTimer=null;}
+  if(expMtTimer){clearInterval(expMtTimer);expMtTimer=null;}
+}
 document.addEventListener("visibilitychange",()=>{if(UID&&DB){if(document.visibilityState==="hidden"){if(V.screen==="exam"&&V.ex&&V.ex.status!=="done"){V.ex.updatedAt=Date.now();saveRunLocal(V.ex);}flushPendingRunningExams();}pingPresence(document.visibilityState==="visible");}});
 window.addEventListener("pagehide",()=>{if(UID&&DB){flushPendingRunningExams();pingPresence(false);}});
 const logUsage=(type,data)=>(!UID||!DB)?Promise.resolve():DB.collection("usageLog").add({uid:UID,email:((firebase.auth().currentUser)||{}).email||"",admin:!!ADMIN,type,at:Date.now(),data:data||null}).catch(()=>{});
@@ -408,7 +454,7 @@ function loadDrafts(){
     saveRunLocal(x);
   }).catch(()=>{}))).then(r=>{draftsReady=true;return r;},e=>{draftsReady=true;throw e;});
 }
-function stopLiveSync(){[userDocUnsub,qMetaUnsub,topicsUnsub,activeAttUnsub,mtRestUnsub,stuEditUnsub,stuRestUnsub].forEach(fn=>{if(fn)fn();});userDocUnsub=qMetaUnsub=topicsUnsub=activeAttUnsub=mtRestUnsub=stuEditUnsub=stuRestUnsub=null;}
+function stopLiveSync(){[userDocUnsub,revUnsub,qMetaUnsub,topicsUnsub,activeAttUnsub,mtRestUnsub,stuEditUnsub,stuRestUnsub].forEach(fn=>{if(fn)fn();});userDocUnsub=revUnsub=qMetaUnsub=topicsUnsub=activeAttUnsub=mtRestUnsub=stuEditUnsub=stuRestUnsub=null;}
 
 function checkQMismatchAndSync(){
   if(!DB||loadingQNow)return Promise.resolve(false);
@@ -426,50 +472,63 @@ function watchQMeta(){
   qMetaUnsub=DB.collection("appConfig").doc("qMeta").onSnapshot(sn=>{
     if(!sn.exists)return;const d=sn.data()||{};
     QMETA={qUpd:d.qUpd||0,scoreVer:d.scoreVer||0,totalCount:(d.totalCount!=null?d.totalCount:null),fullSyncAt:d.fullSyncAt||0};
-    if(QMETA.qUpd>maxUpdOf(RAW)&&!loadingQNow){
+    if(QMETA.qUpd>Math.max(CACHE_MAX_UPD,maxUpdOf(RAW))&&!loadingQNow){
       loadingQNow=true;
       loadQuestions().then(()=>{loadingQNow=false;QERR="";return checkQMismatchAndSync();}).then(()=>{if(QMETA.scoreVer>(S.lastScoreSync||0)&&!recomputingMine&&Q.length&&STATE_OK)return recomputeMyProgressAndScores(QMETA.scoreVer);}).catch(()=>{loadingQNow=false;}).then(()=>safeRender());
     }else checkQMismatchAndSync().then(did=>{if(!did&&QMETA.scoreVer>(S.lastScoreSync||0)&&!recomputingMine&&Q.length&&STATE_OK)recomputeMyProgressAndScores(QMETA.scoreVer);});
   },err=>console.warn(err));
 }
 function watchTopics(){if(topicsUnsub||!DB)return;topicsUnsub=DB.collection("appConfig").doc("topics").onSnapshot(sn=>{if(sn.exists&&Array.isArray(sn.data().list)){TOPIC_LIST=sn.data().list;safeRender();}},()=>{});}
-const PROG_STATE_FIELDS=["seen","wrong","st","hist","favRound","favRevs","favRevWrong","favRevSt","homeRound","homeRevs","homeRevWrong","homeRevSt"];
+const PROG_STATE_FIELDS=["seen","wrong","st","hist"];
 function watchUserDoc(){
-  if(userDocUnsub||!UID||!DB)return;
+  if(!UID||!DB)return;
   const u=UID;
-  userDocUnsub=DB.collection("users").doc(u).onSnapshot(sn=>{
-    if(UID!==u||!sn.exists||sn.metadata.hasPendingWrites)return;
-    const d=sn.data()||{},srv=normalize(d.state);let changed=false,listStale=false;
-    const fq=readFavQueue(u),nxtFav=Object.assign({},srv.fav);
-    Object.keys(fq.fav||{}).forEach(id=>{if(fq.fav[id])nxtFav[id]=1;else delete nxtFav[id];});
-    if(JSON.stringify(nxtFav)!==JSON.stringify(S.fav)){S.fav=nxtFav;changed=true;}
-    if(!prefsTimer&&!prefsDirty){
-      if(srv.lang&&srv.lang!==S.lang){S.lang=srv.lang;changed=true;}
-      if(srv.theme&&srv.theme!==S.theme){S.theme=srv.theme;applyTheme();changed=true;}
-      if((srv.stuNotifSeenAt||0)>(S.stuNotifSeenAt||0)){S.stuNotifSeenAt=srv.stuNotifSeenAt;changed=true;}
-    }
-    S.lastScoreSync=Math.max(S.lastScoreSync||0,d.lastScoreSync||0);S._adminDeleted=d.adminDeleted||[];S._userDeleted=d.userDeleted||[];
-    const delAll=S._adminDeleted.concat(S._userDeleted),srvRun=extractServerRunning(d).filter(x=>!delAll.includes(x.id)),locMap={},mergedList=[];
-    S.exams.forEach(x=>{if(x.status!=="done")locMap[x.id]=x;});
-    srvRun.forEach(sx=>{
-      const lx=locMap[sx.id],m=lx?mergeExamObjects(lx,sx):sx;
-      if(V.ex&&V.ex.id===m.id&&V.ex.status!=="done"){const bl=Object.keys(V.ex.a||{}).length;V.ex=Object.assign(V.ex,m);saveRunLocal(V.ex);if(Object.keys(V.ex.a||{}).length!==bl)changed=true;}
-      mergedList.push(m);delete locMap[sx.id];
-    });
-    Object.keys(locMap).forEach(id=>{if(delAll.includes(id))removeRunLocal(id);else mergedList.push(locMap[id]);});
-    S.exams=mergedList;
-    const hasLocalUnsaved = finishingCount > 0 || pendingTx.length > 0 || recomputingMine || saveFailing || hasFavPending();
-    if(!hasLocalUnsaved){
-      if(PROG_STATE_FIELDS.some(k=>JSON.stringify(srv[k]||{})!==JSON.stringify(S[k]||{}))){
-        PROG_STATE_FIELDS.forEach(k=>{S[k]=srv[k];});
-        changed=true;listStale=true;
+  if(!userDocUnsub){
+    userDocUnsub=DB.collection("users").doc(u).onSnapshot(sn=>{
+      if(UID!==u||!sn.exists||sn.metadata.hasPendingWrites)return;
+      const d=sn.data()||{},srv=normalize(d.state);let changed=false,listStale=false;
+      const fq=readFavQueue(u),nxtFav=Object.assign({},srv.fav);
+      Object.keys(fq.fav||{}).forEach(id=>{if(fq.fav[id])nxtFav[id]=1;else delete nxtFav[id];});
+      if(JSON.stringify(nxtFav)!==JSON.stringify(S.fav)){S.fav=nxtFav;changed=true;}
+      if(!prefsTimer&&!prefsDirty){
+        if(srv.lang&&srv.lang!==S.lang){S.lang=srv.lang;changed=true;}
+        if(srv.theme&&srv.theme!==S.theme){S.theme=srv.theme;applyTheme();changed=true;}
+        if((srv.stuNotifSeenAt||0)>(S.stuNotifSeenAt||0)){S.stuNotifSeenAt=srv.stuNotifSeenAt;changed=true;}
       }
-    }
-    if(listStale){V.att.loaded=false;V.mtAtt.loaded=false;V.trash.loaded=false;V.mtAttended={};const act=activeModelTest();if(act)checkMTAttendance(act);}
-    saveStateCache();
-    if(QMETA.scoreVer>(S.lastScoreSync||0)&&!recomputingMine&&Q.length&&STATE_OK)recomputeMyProgressAndScores(QMETA.scoreVer);
-    if(changed&&!V.edit&&V.screen!=="exam")safeRender();
-  },err=>console.warn(err));
+      S.lastScoreSync=Math.max(S.lastScoreSync||0,d.lastScoreSync||0);S._adminDeleted=d.adminDeleted||[];S._userDeleted=d.userDeleted||[];
+      const delAll=S._adminDeleted.concat(S._userDeleted),srvRun=extractServerRunning(d).filter(x=>!delAll.includes(x.id)),locMap={},mergedList=[];
+      S.exams.forEach(x=>{if(x.status!=="done")locMap[x.id]=x;});
+      srvRun.forEach(sx=>{
+        const lx=locMap[sx.id],m=lx?mergeExamObjects(lx,sx):sx;
+        if(V.ex&&V.ex.id===m.id&&V.ex.status!=="done"){const bl=Object.keys(V.ex.a||{}).length;V.ex=Object.assign(V.ex,m);saveRunLocal(V.ex);if(Object.keys(V.ex.a||{}).length!==bl)changed=true;}
+        mergedList.push(m);delete locMap[sx.id];
+      });
+      Object.keys(locMap).forEach(id=>{if(delAll.includes(id))removeRunLocal(id);else mergedList.push(locMap[id]);});
+      S.exams=mergedList;
+      const hasLocalUnsaved = finishingCount > 0 || pendingTx.length > 0 || recomputingMine || saveFailing || hasFavPending();
+      if(!hasLocalUnsaved){
+        if(PROG_STATE_FIELDS.some(k=>JSON.stringify(srv[k]||{})!==JSON.stringify(S[k]||{}))){
+          PROG_STATE_FIELDS.forEach(k=>{S[k]=srv[k];});
+          changed=true;listStale=true;
+        }
+      }
+      if(listStale){V.att.loaded=false;V.mtAtt.loaded=false;V.trash.loaded=false;V.mtAttended={};const act=activeModelTest();if(act)checkMTAttendance(act);}
+      saveStateCache();
+      if(QMETA.scoreVer>(S.lastScoreSync||0)&&!recomputingMine&&Q.length&&STATE_OK)recomputeMyProgressAndScores(QMETA.scoreVer);
+      if(changed&&!V.edit&&V.screen!=="exam")safeRender();
+    },err=>console.warn(err));
+  }
+  if(!revUnsub){
+    revUnsub=DB.collection("users").doc(u).collection("revisions").onSnapshot(snap=>{
+      if(UID!==u||snap.metadata.hasPendingWrites||snap.empty)return;
+      const hasLocalUnsaved=finishingCount>0||pendingTx.length>0||recomputingMine||saveFailing||hasFavPending();
+      if(hasLocalUnsaved)return;
+      const docs=[],tmp={};snap.forEach(rd=>docs.push(rd.data()));applyRevsToState(tmp,docs);
+      let changed=false;
+      REV_STATE_FIELDS.forEach(k=>{if(JSON.stringify(tmp[k]||{})!==JSON.stringify(S[k]||{})){S[k]=tmp[k];changed=true;}});
+      if(changed){saveStateCache();if(!V.edit&&V.screen!=="exam")safeRender();}
+    },()=>{});
+  }
 }
 function stopActiveAttemptWatch(){if(activeAttUnsub){activeAttUnsub();activeAttUnsub=null;}}
 function watchActiveAttempt(exId){
@@ -551,23 +610,8 @@ function applyFinish(st,ex){
   st.hist.unshift({d:exTime,t:ex.name,n:r.n,c:r.c,w:r.w,sc:r.sc});st.hist=st.hist.slice(0,30);
 }
 function computeProgressFromAttempts(attempts,srvFallback){
-  const active=(attempts||[]).filter(ex=>ex&&!ex.deletedAt&&!ex.mtTrashedAt).sort((a,b)=>(a.finishedAt||a.at||0)-(a.finishedAt||a.at||0));
-  // পুরনো ভুলের ডাটা অবজেক্ট সুরক্ষিত রাখা যেন মিসম্যাচ না হয়
-  const existingWrong = Object.assign({}, (srvFallback && srvFallback.wrong) || (S && S.wrong) || {});
-  const st={
-    seen:{},
-    wrong: existingWrong,
-    st:{},
-    hist:[],
-    favRound:{},
-    favRevs:{},
-    favRevWrong:{},
-    favRevSt:{},
-    homeRound:{},
-    homeRevs:{},
-    homeRevWrong:{},
-    homeRevSt:{}
-  };
+  const active=(attempts||[]).filter(ex=>ex&&!ex.deletedAt&&!ex.mtTrashedAt).sort((a,b)=>(a.finishedAt||a.at||0)-(b.finishedAt||b.at||0));
+  const st={seen:{},wrong:{},st:{},hist:[],favRound:{},favRevs:{},favRevWrong:{},favRevSt:{},homeRound:{},homeRevs:{},homeRevWrong:{},homeRevSt:{}};
   active.forEach(ex=>applyFinish(st,ex));
   if(srvFallback&&!active.some(x=>!!x.favRev)&&(Object.keys(srvFallback.favRound||{}).length||Object.keys(srvFallback.favRevs||{}).length)){
     st.favRound=srvFallback.favRound||{};st.favRevs=srvFallback.favRevs||{};
@@ -578,18 +622,35 @@ const sameRes=(a,b)=>!!(a&&b&&a.n===b.n&&a.c===b.c&&a.w===b.w&&a.sk===b.sk&&Math
 function progUpdPayload(prog){
   const o={};PROG_STATE_FIELDS.forEach(k=>{o["state."+k]=prog[k];});return o;
 }
+function writeProgAndRevsTx(uRef,prog,existingRevIds,extraFields){
+  const revPayloads=extractRevDocPayloads(prog),allRevKeys={};
+  (existingRevIds||[]).forEach(k=>{allRevKeys[k]=1;});Object.keys(revPayloads).forEach(k=>{allRevKeys[k]=1;});
+  const delV=firebase.firestore.FieldValue.delete();
+  return DB.runTransaction(tx=>tx.get(uRef).then(sn=>{
+    const upd=Object.assign(progUpdPayload(prog),{updated:Date.now()},extraFields||{});
+    const rawSt=(sn.exists&&(sn.data()||{}).state)||{};
+    REV_STATE_FIELDS.forEach(k=>{if(rawSt[k]!==undefined)upd["state."+k]=delV;});
+    if(sn.exists)tx.update(uRef,upd);
+    else tx.set(uRef,{state:{seen:prog.seen,wrong:prog.wrong,st:prog.st,hist:prog.hist},updated:Date.now(),lastScoreSync:(extraFields&&extraFields.lastScoreSync)||0},{merge:true});
+    Object.keys(allRevKeys).forEach(k=>{
+      const p=revPayloads[k]||{scope:k.split("_")[0],revId:k.split("_")[1],seen:{},wrong:{},st:[0,0]};
+      tx.set(uRef.collection("revisions").doc(k),Object.assign({updated:Date.now()},p));
+    });
+  }));
+}
 function recomputeUserProgressByUid(uid,targetScoreVer){
   if(!uid||!DB||!Q.length)return Promise.resolve(null);
   const uRef=DB.collection("users").doc(uid);
-  return Promise.all([uRef.get(),uRef.collection("attempts").get()]).then(res=>{
+  return Promise.all([uRef.get(),uRef.collection("attempts").get(),uRef.collection("revisions").get()]).then(res=>{
     const uData=res[0].exists?(res[0].data()||{}):{},em=uData.email||"",srvSt=normalize(uData.state);
+    const revDocs=[],existingRevIds=[];res[2].forEach(rd=>{existingRevIds.push(rd.id);revDocs.push(rd.data());});
+    if(revDocs.length)applyRevsToState(srvSt,revDocs);
     const all=[],active=[];
     res[1].forEach(doc=>{
       const d=doc.data();
-      if(!d) return;
+      if(!d)return;
       all.push(d);
-      // কোনো অবস্থাতেই সাবমিট করা বৈধ পরীক্ষা ডিলিট করা হবে না
-      if(!d.deletedAt && !d.mtTrashedAt) active.push(d);
+      if(!d.deletedAt&&!d.mtTrashedAt)active.push(d);
     });
     const jobs=[];
     active.forEach(ex=>{
@@ -600,8 +661,7 @@ function recomputeUserProgressByUid(uid,targetScoreVer){
       }
     });
     const prog=computeProgressFromAttempts(active,srvSt),ver=(targetScoreVer!=null)?targetScoreVer:(QMETA.scoreVer||Date.now());
-    const upd=Object.assign(progUpdPayload(prog),{lastScoreSync:ver,updated:Date.now()});
-    jobs.push(uRef.update(upd).catch(()=>uRef.set({state:prog,lastScoreSync:ver,updated:Date.now()},{merge:true})));
+    jobs.push(writeProgAndRevsTx(uRef,prog,existingRevIds,{lastScoreSync:ver}));
     return Promise.all(jobs).then(()=>({prog,active,all,scoreVer:ver}));
   });
 }
@@ -638,13 +698,21 @@ function txProgress(mut,key){
   }).catch(err=>{console.warn(err);pendingTx.push({kind:"tx",mut,key});saveFail(true);});
 }
 function commitFinish(exRaw){
-  if(!UID||!DB)return Promise.resolve();
+  if(!UID||!DB||!exRaw||!exRaw.id||committingIds[exRaw.id])return Promise.resolve();
   const exCopy=JSON.parse(JSON.stringify(exRaw));delete exCopy._finishing;delete exCopy.dirtyCount;delete exCopy.pendingFinish;
   const u=UID,d=DB,userRef=d.collection("users").doc(u),attRef=userRef.collection("attempts").doc(exCopy.id);
   const scRef=exCopy.mtId?d.collection("modelTests").doc(exCopy.mtId).collection("scores").doc(u):null,em=((firebase.auth().currentUser)||{}).email||"";
+  const revH=exCopy.homeRev?String(exCopy.homeRev):null,revF=exCopy.favRev?String(exCopy.favRev):null;
+  const hRevRef=revH?userRef.collection("revisions").doc("home_"+revH):null;
+  const fRevRef=revF?userRef.collection("revisions").doc("fav_"+revF):null;
   const scoreDoc=x=>{const r=x.r||computeResultStats(x);return {uid:u,email:em,c:r.c,w:r.w,sk:r.sk,sc:r.sc,finishedAt:x.finishedAt};};
-  finishingCount++;
-  return d.runTransaction(tx=>Promise.all([tx.get(userRef),tx.get(attRef),scRef?tx.get(scRef):Promise.resolve(null)]).then(res=>{
+  committingIds[exCopy.id]=true;finishingCount++;
+  return d.runTransaction(tx=>Promise.all([
+    tx.get(userRef),tx.get(attRef),
+    scRef?tx.get(scRef):Promise.resolve(null),
+    hRevRef?tx.get(hRevRef):Promise.resolve(null),
+    fRevRef?tx.get(fRevRef):Promise.resolve(null)
+  ]).then(res=>{
     if(UID!==u)return null;
     const data=res[0].data()||{},attSn=res[1],srv=normalize(data.state),ap=(data.applied||[]).slice(),key="f:"+exCopy.id;
     const runMap=Object.assign({},srv.runMap||{});delete runMap[exCopy.id];
@@ -654,14 +722,46 @@ function commitFinish(exRaw){
       tx.set(userRef,{state:{exams:remExams,runMap},updated:Date.now()},{mergeFields:["state.exams","state.runMap","updated"]});
       return {alreadyDone:true,srv,existing:attSn.exists?attSn.data():null};
     }
+    if(hRevRef&&res[3]&&res[3].exists){
+      const hd=res[3].data()||{};
+      if(revH==="1")srv.homeRound=hd.seen||{};else{srv.homeRevs=srv.homeRevs||{};srv.homeRevs[revH]=hd.seen||{};}
+      srv.homeRevWrong=srv.homeRevWrong||{};srv.homeRevWrong[revH]=hd.wrong||{};
+      srv.homeRevSt=srv.homeRevSt||{};srv.homeRevSt[revH]=hd.st||[0,0];
+    }
+    if(fRevRef&&res[4]&&res[4].exists){
+      const fd=res[4].data()||{};
+      if(revF==="1")srv.favRound=fd.seen||{};else{srv.favRevs=srv.favRevs||{};srv.favRevs[revF]=fd.seen||{};}
+      srv.favRevWrong=srv.favRevWrong||{};srv.favRevWrong[revF]=fd.wrong||{};
+      srv.favRevSt=srv.favRevSt||{};srv.favRevSt[revF]=fd.st||[0,0];
+    }
     applyFinish(srv,exCopy);ap.push(key);tx.set(attRef,exCopy);if(scRef)tx.set(scRef,scoreDoc(exCopy));
+    if(hRevRef){
+      const hSeen=(revH==="1")?(srv.homeRound||{}):((srv.homeRevs&&srv.homeRevs[revH])||{});
+      tx.set(hRevRef,{scope:"home",revId:revH,seen:hSeen,wrong:(srv.homeRevWrong&&srv.homeRevWrong[revH])||{},st:(srv.homeRevSt&&srv.homeRevSt[revH])||[0,0],updated:Date.now()});
+    }
+    if(fRevRef){
+      const fSeen=(revF==="1")?(srv.favRound||{}):((srv.favRevs&&srv.favRevs[revF])||{});
+      tx.set(fRevRef,{scope:"fav",revId:revF,seen:fSeen,wrong:(srv.favRevWrong&&srv.favRevWrong[revF])||{},st:(srv.favRevSt&&srv.favRevSt[revF])||[0,0],updated:Date.now()});
+    }
     const stP={exams:remExams,runMap},mF=["state.exams","state.runMap","applied","updated","lastActive","online"];
     PROG_STATE_FIELDS.forEach(k=>{stP[k]=srv[k];mF.push("state."+k);});
-    tx.set(userRef,{state:stP,applied:ap.slice(-300),updated:Date.now(),lastActive:Date.now(),online:true},{mergeFields:mF});
-    return {alreadyDone:false,srv,ap:ap.slice(-300)};
+    tx.set(userRef,{state:stP,applied:ap.slice(-150),updated:Date.now(),lastActive:Date.now(),online:true},{mergeFields:mF});
+    return {alreadyDone:false,srv,ap:ap.slice(-150),revH,revF};
   })).then(res=>{
-    finishingCount=Math.max(0,finishingCount-1);if(!res||UID!==u)return;
+    delete committingIds[exCopy.id];finishingCount=Math.max(0,finishingCount-1);if(!res||UID!==u)return;
     const srv=res.srv;PROG_STATE_FIELDS.forEach(k=>{S[k]=srv[k];});
+    if(!res.alreadyDone){
+      if(res.revH){
+        if(res.revH==="1")S.homeRound=srv.homeRound||{};else{S.homeRevs=S.homeRevs||{};S.homeRevs[res.revH]=(srv.homeRevs&&srv.homeRevs[res.revH])||{};}
+        S.homeRevWrong=S.homeRevWrong||{};S.homeRevWrong[res.revH]=(srv.homeRevWrong&&srv.homeRevWrong[res.revH])||{};
+        S.homeRevSt=S.homeRevSt||{};S.homeRevSt[res.revH]=(srv.homeRevSt&&srv.homeRevSt[res.revH])||[0,0];
+      }
+      if(res.revF){
+        if(res.revF==="1")S.favRound=srv.favRound||{};else{S.favRevs=S.favRevs||{};S.favRevs[res.revF]=(srv.favRevs&&srv.favRevs[res.revF])||{};}
+        S.favRevWrong=S.favRevWrong||{};S.favRevWrong[res.revF]=(srv.favRevWrong&&srv.favRevWrong[res.revF])||{};
+        S.favRevSt=S.favRevSt||{};S.favRevSt[res.revF]=(srv.favRevSt&&srv.favRevSt[res.revF])||[0,0];
+      }
+    }
     if(res.ap)APPLIED=res.ap;S.exams=runningExamsOnly(S.exams).filter(x=>x.id!==exCopy.id);removeRunLocal(exCopy.id);
     d.collection("users").doc(u).collection("drafts").doc(exCopy.id).delete().catch(()=>{});
     if(res.alreadyDone){
@@ -675,9 +775,9 @@ function commitFinish(exRaw){
       render();return;
     }
     saveStateCache();saveFail(false);
-    if(Q.length&&!recomputingMine&&finishingCount===0&&!pendingTx.length)recomputeMyProgressAndScores(QMETA.scoreVer||S.lastScoreSync||0);
+    if(Q.length&&!recomputingMine&&finishingCount===0&&!pendingTx.length&&QMETA.scoreVer>(S.lastScoreSync||0))recomputeMyProgressAndScores(QMETA.scoreVer);
   }).catch(err=>{
-    finishingCount=Math.max(0,finishingCount-1);console.warn(err);
+    delete committingIds[exCopy.id];finishingCount=Math.max(0,finishingCount-1);console.warn(err);
     const pC=JSON.parse(JSON.stringify(exCopy));pC.pendingFinish=true;saveRunLocal(pC);
     if(!pendingTx.some(p=>p.kind==="finish"&&p.ex.id===exCopy.id))pendingTx.push({kind:"finish",ex:exCopy});
     saveFail(true);
@@ -713,12 +813,15 @@ function mergeLocalRunningExams(){
   if(!UID)return;
   const localMap=readRunLocal(UID).exams,del=(S._adminDeleted||[]).concat(S._userDeleted||[]),byId={};
   runningExamsOnly(S.exams).forEach(x=>{byId[x.id]=x;});
+  const toPush=[];
   Object.keys(localMap).forEach(id=>{
     const loc=localMap[id];if(!loc)return;
     if(del.includes(id)||APPLIED.includes("f:"+id)){removeRunLocal(id);return;}
     if(loc.pendingFinish){delete byId[id];if(Q.length&&STATE_OK)commitFinish(loc);else if(!pendingTx.some(p=>p.kind==="finish"&&p.ex.id===loc.id))pendingTx.push({kind:"finish",ex:loc});return;}
     if(loc.status==="done"){removeRunLocal(id);return;}
-    const srv=byId[id];byId[id]=srv?mergeExamObjects(loc,srv):loc;
+    const srv=byId[id],merged=srv?mergeExamObjects(loc,srv):loc;
+    byId[id]=merged;
+    if(!srv||(loc.updatedAt||0)>(srv.updatedAt||0)){runDirty=true;toPush.push(merged);}
     if(!srv&&STATE_OK&&DB)DB.collection("users").doc(UID).collection("attempts").doc(id).get().then(sn=>{
       if(!sn.exists)return;removeRunLocal(id);S.exams=S.exams.filter(x=>x.id!==id);
       if(V.ex&&V.ex.id===id&&V.ex.status!=="done"){const ex0=sn.data();if(ex0&&!ex0.deletedAt&&!ex0.mtTrashedAt){V.ex=ex0;if(V.screen==="exam")navReplace(()=>{V.screen="result";});}else{V.ex=null;if(V.screen==="exam")V.screen=null;}}
@@ -726,6 +829,7 @@ function mergeLocalRunningExams(){
     }).catch(()=>{});
   });
   S.exams=Object.keys(byId).map(k=>byId[k]);
+  if(STATE_OK&&toPush.length)toPush.forEach(mx=>saveRunExam(mx,true));
 }
 function loadMoreAttempts(reset){
   if(!UID||!DB||V.att.loading||(!reset&&!V.att.hasMore))return;
@@ -822,11 +926,13 @@ function loadUserTrash(uid){
 }
 function syncUserProgAfterAttChange(uid){
   const uRef=DB.collection("users").doc(uid);
-  return Promise.all([uRef.get(),uRef.collection("attempts").get()]).then(res=>{
+  return Promise.all([uRef.get(),uRef.collection("attempts").get(),uRef.collection("revisions").get()]).then(res=>{
     const srvSt=normalize(res[0].exists?(res[0].data()||{}).state:{}),active=[],all=[];
+    const revDocs=[],existingRevIds=[];res[2].forEach(rd=>{existingRevIds.push(rd.id);revDocs.push(rd.data());});
+    if(revDocs.length)applyRevsToState(srvSt,revDocs);
     res[1].forEach(d=>{const dat=d.data();if(dat){all.push(dat);if(!dat.deletedAt&&!dat.mtTrashedAt)active.push(dat);}});
     const prog=computeProgressFromAttempts(active,srvSt);
-    return uRef.update(Object.assign(progUpdPayload(prog),{updated:Date.now()})).then(()=>({prog,active,all,srv:srvSt}));
+    return writeProgAndRevsTx(uRef,prog,existingRevIds).then(()=>({prog,active,all,srv:srvSt}));
   });
 }
 function moveAttemptToTrash(uid,ex,byRole){
@@ -889,15 +995,18 @@ function rejectMTRestore(rid){
 
 /* ===== ৫. প্রশ্নব্যাংক, ক্যাশ, qMeta ও টপিক কনফিগ ===== */
 const idb=()=>new Promise((res,rej)=>{const r=indexedDB.open("corui-quiz",1);r.onupgradeneeded=()=>{r.result.createObjectStore("kv");};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});
-const cacheGet=()=>idb().then(db=>new Promise(res=>{const t=db.transaction("kv").objectStore("kv").get("questions");t.onsuccess=()=>res(t.result||null);t.onerror=()=>res(null);})).catch(()=>null);
-const cachePut=v=>idb().then(db=>new Promise(res=>{const t=db.transaction("kv","readwrite");t.objectStore("kv").put(v,"questions");t.oncomplete=()=>res();t.onerror=()=>res();})).catch(()=>{});
+const idbGet=k=>idb().then(db=>new Promise(res=>{const t=db.transaction("kv").objectStore("kv").get(k);t.onsuccess=()=>res(t.result||null);t.onerror=()=>res(null);})).catch(()=>null);
+const idbPut=(k,v)=>idb().then(db=>new Promise(res=>{const t=db.transaction("kv","readwrite");t.objectStore("kv").put(v,k);t.oncomplete=()=>res();t.onerror=()=>res();})).catch(()=>{});
+const cacheGet=()=>idbGet("questions");
+const cachePut=v=>idbPut("questions",v);
 const maxUpdOf=map=>{let m=0;Object.keys(map).forEach(k=>{if((map[k].upd||0)>m)m=map[k].upd||0;});return m;};
-const nextUpd=()=>Math.max(Date.now(),maxUpdOf(RAW)+1,QMETA.qUpd+1);
-const syncQuestionCache=()=>cacheGet().then(c=>cachePut({ver:CACHE_VER,map:RAW,maxUpd:maxUpdOf(RAW),fullSyncAt:Math.max((c&&c.fullSyncAt)||0,QMETA.fullSyncAt||0),at:Date.now()}));
+const nextUpd=()=>Math.max(Date.now(),CACHE_MAX_UPD+1,maxUpdOf(RAW)+1,QMETA.qUpd+1);
+const syncQuestionCache=()=>{const mu=Math.max(CACHE_MAX_UPD,maxUpdOf(RAW));CACHE_MAX_UPD=mu;return cacheGet().then(c=>cachePut({ver:CACHE_VER,map:RAW,maxUpd:mu,fullSyncAt:Math.max((c&&c.fullSyncAt)||0,QMETA.fullSyncAt||0),at:Date.now()}));};
 function bumpQMeta(updTs,scoreChanged){
   if(!ADMIN||!DB)return Promise.resolve();
   const u=updTs||nextUpd(),cnt=Object.keys(RAW).filter(id=>RAW[id]&&!RAW[id].deleted).length,patch={qUpd:u,totalCount:cnt,updated:Date.now()};
   if(scoreChanged)patch.scoreVer=u;
+  CACHE_MAX_UPD=Math.max(CACHE_MAX_UPD,u);
   QMETA.qUpd=Math.max(QMETA.qUpd||0,u);QMETA.totalCount=cnt;if(scoreChanged)QMETA.scoreVer=Math.max(QMETA.scoreVer||0,u);
   return DB.collection("appConfig").doc("qMeta").set(patch,{merge:true}).catch(()=>{});
 }
@@ -905,12 +1014,14 @@ function buildFrom(map){const out={};Object.keys(map).forEach(id=>{const d=map[i
 function loadQuestions(forceFull){
   return cacheGet().then(c=>{
     const have=(!forceFull&&c&&c.ver===CACHE_VER&&c.map)?c:null,map=have?Object.assign({},have.map):{};let maxUpd=have?(have.maxUpd||0):0;
+    CACHE_MAX_UPD=Math.max(CACHE_MAX_UPD,maxUpd);
     return (have?DB.collection("questions").where("upd",">",maxUpd):DB.collection("questions")).get().then(snap=>{
       snap.forEach(function(d){
         var data=d.data();
         if(data.deleted){ delete map[d.id]; } else { map[d.id]=data; }
         if((data.upd||0)>maxUpd) maxUpd=data.upd||0;
       });
+      CACHE_MAX_UPD=Math.max(CACHE_MAX_UPD,maxUpd);
       RAW=map;buildFrom(map);
       return cachePut({ver:CACHE_VER,map,maxUpd,fullSyncAt:have?(c.fullSyncAt||0):Math.max(Date.now(),QMETA.fullSyncAt||0),at:Date.now()});
     }).catch(err=>{const fb=(have&&map)||(c&&c.map);if(fb){RAW=fb;buildFrom(fb);return;}throw err;});
@@ -924,21 +1035,52 @@ function masterTopics(){if(TOPIC_LIST&&TOPIC_LIST.length)return TOPIC_LIST;const
 function clearSessionState(){
   [prefsTimer,favTimer,runSaveTimer,draftTimer,retryT].forEach(t=>clearTimeout(t));
   prefsTimer=favTimer=runSaveTimer=draftTimer=retryT=null;
-  pendingTx=[];APPLIED=[];saveFailing=false;finishingCount=0;prefsDirty=false;runDirty=false;STATE_OK=false;recomputingMine=false;loadingQNow=false;draftsReady=false;
-  QMETA={qUpd:0,scoreVer:0,totalCount:null,fullSyncAt:0};fullSyncTriedKey="";saveBar("");
+  pendingTx=[];APPLIED=[];saveFailing=false;finishingCount=0;committingIds={};prefsDirty=false;runDirty=false;STATE_OK=false;recomputingMine=false;loadingQNow=false;draftsReady=false;
+  QMETA={qUpd:0,scoreVer:0,totalCount:null,fullSyncAt:0};CACHE_MAX_UPD=0;fullSyncTriedKey="";saveBar("");
   stopExamTimer();stopPresence();stopUsersWatch();stopReqsWatch();stopMTWatch();stopLiveSync();
   MT_LIST=[];MT_TRASH=[];S=normalize(null);V=freshV();applyCfgFromState();applyTheme();
 }
 function loadUserDoc(){
   if(!UID||!DB)return Promise.resolve();
-  const u=UID;
-  return DB.collection("users").doc(u).get().then(sn=>{
+  const u=UID,uRef=DB.collection("users").doc(u);
+  return Promise.all([uRef.get(),uRef.collection("revisions").get()]).then(res=>{
     if(UID!==u)return;
-    const d=sn.data()||{};S=normalize(d.state);S.exams=extractServerRunning(d);applyFavQueueToState(S,u);
+    const sn=res[0],revSnap=res[1],d=sn.data()||{};
+    S=normalize(d.state);S.exams=extractServerRunning(d);applyFavQueueToState(S,u);
+    const revDocs=[];revSnap.forEach(rd=>revDocs.push(rd.data()));
+    const rawSt=d.state||{},hasLegacy=REV_STATE_FIELDS.some(k=>rawSt[k]!==undefined);
+    if(revDocs.length){
+      applyRevsToState(S,revDocs);
+      if(hasLegacy){
+        const delV=firebase.firestore.FieldValue.delete(),ops=[];
+        REV_STATE_FIELDS.forEach(k=>ops.push({path:["state",k],val:delV}));
+        patchUserFields(u,ops).catch(()=>{});
+      }
+    }else if(hasLegacy){
+      const payloads=extractRevDocPayloads(S),keys=Object.keys(payloads);
+      if(keys.length){
+        const b=DB.batch();
+        keys.forEach(k=>b.set(uRef.collection("revisions").doc(k),Object.assign({updated:Date.now()},payloads[k])));
+        b.commit().then(()=>{
+          const delV=firebase.firestore.FieldValue.delete(),ops=[];
+          REV_STATE_FIELDS.forEach(k=>ops.push({path:["state",k],val:delV}));
+          return patchUserFields(u,ops);
+        }).catch(()=>{});
+      }else{
+        const delV=firebase.firestore.FieldValue.delete(),ops=[];
+        REV_STATE_FIELDS.forEach(k=>ops.push({path:["state",k],val:delV}));
+        patchUserFields(u,ops).catch(()=>{});
+      }
+    }
     STATE_OK=true;APPLIED=d.applied||[];S._adminDeleted=d.adminDeleted||[];S._userDeleted=d.userDeleted||[];
     const delAll=S._adminDeleted.concat(S._userDeleted);if(delAll.length)S.exams=S.exams.filter(x=>!delAll.includes(x.id));
     applyCfgFromState();applyTheme();saveStateCache();saveFailing=false;checkSaveClear();
-  }).catch(err=>{console.warn(err);STATE_OK=false;loadStateCache(u);saveFail(true,"⚠ আপনার ডেটা লোড হয়নি। নেট চেক করুন, আবার চেষ্টা চলছে…");});
+  }).catch(err=>{
+    console.warn(err);STATE_OK=false;
+    return loadStateCache(u).then(()=>{
+      saveFail(true,"⚠ আপনার ডেটা লোড হয়নি। নেট চেক করুন, আবার চেষ্টা চলছে…");
+    });
+  });
 }
 function boot(){
   history.replaceState(snap(),"","#home");
@@ -978,7 +1120,6 @@ function authScreen(){
     (isLogin?'<button class="btn alt" id="forgotPw">পাসওয়ার্ড ভুলে গেছেন?</button>':'')+
     '<button class="btn alt" id="'+(isLogin?'toSignup':'toLogin')+'">'+(isLogin?'নতুন অ্যাকাউন্ট খুলুন':'আগে থেকে অ্যাকাউন্ট আছে, লগইন করুন')+'</button></div>';
 }
-
 /* ===== ৭. টপিক ট্রি, Season ফিল্টার ও রিভিশন পিকার ===== */
 const COLL=(()=>{try{return new Intl.Collator(["bn","en"],{numeric:true,sensitivity:"base"});}catch(e){return {compare:(a,b)=>a<b?-1:(a>b?1:0)};}})();
 const SUBJ_ORDER=["বাংলা","English","সাধারণ জ্ঞান","গণিত"];
@@ -1078,7 +1219,8 @@ function homeLiveSummaryHtml(p){
   let ez=0,md=0,hd=0;
   p.forEach(x=>{const d=x.diff||"easy";if(d==="hard")hd++;else if(d==="medium")md++;else ez++;});
   const tot=p.length,ezP=Math.round(ez/tot*100),mdP=Math.round(md/tot*100),hdP=Math.max(0,100-ezP-mdP);
-  return '<div>📚 বণ্টন ('+bn(pl.total)+'টি): '+(subsOrder.length?subsOrder.join(' · '):'–')+'</div><div>📊 কঠিনতা: 🟢 '+bn(ezP)+'% · 🟡 '+bn(mdP)+'% · 🔴 '+bn(hdP)+'%</div>';
+  const custOnly=(pl.autoSubs.length===0&&pl.custSubs.length>0);
+  return '<div>📚 বণ্টন ('+bn(pl.total)+'টি): '+(subsOrder.length?subsOrder.join(' · '):'–')+(custOnly?' <small style="color:var(--warn)">(সব নির্বাচিত বিষয়ে কাস্টম সংখ্যা দেওয়া থাকায় উপরের প্রশ্ন সংখ্যা প্রযোজ্য নয়)</small>':'')+'</div><div>📊 কঠিনতা: 🟢 '+bn(ezP)+'% · 🟡 '+bn(mdP)+'% · 🔴 '+bn(hdP)+'%</div>';
 }
 function pickHomeIds(p){
   const c=V.cfg,pl=planSubPick(p,c.subN,c.n),rand=c.order==="rand",mode=c.mode||"subject";let picked=[];
@@ -1165,14 +1307,12 @@ function syncExamTimer(){
     saveRunLocal(V.ex);if(++exPingTick>=20){exPingTick=0;saveRunExam(V.ex,false);}
     if(V.ex.left<=0){
       stopExamTimer();
-      // শেষ মুহূর্তে কোনো উত্তরের সেভ পেন্ডিং থাকলে তা ফিনিশ করার জন্য সামান্য বিলম্ব
       setTimeout(()=>finish(true), 150);
     }
   },1000);
 }
 function begin(ids,title,extraOpt){
   extraOpt=extraOpt||{};
-  // আগের চলমান কোনো পরীক্ষা থাকলে তার স্টেট নিরাপদে সেভ করে রাখা
   if(V.ex && V.ex.status!=="done"){
     saveRunLocal(V.ex);
     saveRunExam(V.ex, true);
@@ -1232,7 +1372,7 @@ function composeExplText(q){
 function parseExplText(raw,qObj){
   raw=raw.trim();if(!raw)return {explText:"",bn:"",e:"",ex:[],rule:null};
   const mBn=raw.match(/Bangla Meaning:\s*([^\r\n]+)/i),mExp=raw.match(/Explanation:\s*([\s\S]*?)(?=(Example \d+:|Exceptional Rule:|$))/i);
-  return {explText:raw,bn:mBn?mBn[1].trim():(qObj?qObj.bn||"":""),e:mExp?mExp[1].trim():(qObj?qObj.e||"":""),ex:qObj?qObj.ex||[]:[],rule:qObj?qObj.rule||null:null};
+  return {explText:raw,bn:mBn?mBn[1].trim():"",e:mExp?mExp[1].trim():"",ex:qObj?qObj.ex||[]:[],rule:qObj?qObj.rule||null:null};
 }
 const expl=q=>'<div class="exp">'+esc(composeExplText(q))+'</div>';
 function card(q,sel,extraTags,isAdminView,forceExp){
@@ -1299,6 +1439,7 @@ function snap(){
 }
 function applyState(st){
   st=st||{tab:"home",screen:null};
+  if(V.screen==="exam"&&st.screen!=="exam")flushLeavingExam();
   Object.assign(V,{tab:st.tab||"home",screen:st.screen||null,list:st.list||null,title:st.title||"",filter:st.filter||"all",favDiffFilter:st.favDiffFilter||"fav",progTab:st.progTab||"overall",usrProgTab:st.usrProgTab||"overall",mtTab:st.mtTab||"active",homeAdv:!!st.homeAdv,edit:st.edit||null,admReqs:!!st.admReqs,reqRev:st.reqRev||null,reqTab:st.reqTab||"pending",reqF:st.reqF||"all",admMT:!!st.admMT,admMTCreate:!!st.admMTCreate,admMTView:st.admMTView||null,admPickKey:st.admPickKey||null,admHist:!!st.admHist,admLog:!!st.admLog,admTopics:!!st.admTopics,mtFolderOpen:!!st.mtFolderOpen,trashOpen:!!st.trashOpen,usrTrashOpen:!!st.usrTrashOpen,adm:st.adm?Object.assign({},st.adm):null,admAllQ:st.admAllQ||"",usrSel:st.usrSel||null,usrExam:st.usrExam||null,usrFilter:st.usrFilter||"wrong",usrSubj:st.usrSubj||"",usrTopic:st.usrTopic||"",usrQ:st.usrQ||"",reqId:st.reqId||null,homeQ:st.homeQ||"",exPaused:false});
   V.histState.mode=st.histMode||"active";V.histState.folder=st.histFolder||null;
   V.ex=st.exid?(S.exams.find(x=>x.id===st.exid)||V.att.items.find(x=>x.id===st.exid)||V.mtAtt.items.find(x=>x.id===st.exid)||(V.justDone&&V.justDone[st.exid])||null):null;
@@ -1310,7 +1451,9 @@ function navPush(fn){history.replaceState(snap(),"","#"+V.tab);fn();render();app
 function navReplace(fn){fn();render();app.scrollTop=0;history.replaceState(snap(),"","#"+V.tab);}
 const stepBack=()=>history.back();
 function goTab(tab){
-  const rst=()=>{Object.assign(V,{screen:null,edit:null,admReqs:false,reqRev:null,admMT:false,admMTCreate:false,admMTView:null,admPickKey:null,admHist:false,admLog:false,admTopics:false,mtFolderOpen:false,trashOpen:false,usrTrashOpen:false,adm:null,usrSel:null,usrExam:null,reqId:null,exPaused:false,uWrongSel:{},showAllExp:false,rev:{}});V.histState.folder=null;V.histState.conflict=null;};  if(tab===V.tab){if(V.screen||V.edit||V.admReqs||V.admMT||V.admMTCreate||V.admMTView||V.admPickKey||V.admHist||V.admLog||V.admTopics||V.mtFolderOpen||V.trashOpen||V.usrTrashOpen||V.adm||V.usrSel)navPush(rst);return;}
+  flushLeavingExam();
+  const rst=()=>{Object.assign(V,{screen:null,edit:null,admReqs:false,reqRev:null,admMT:false,admMTCreate:false,admMTView:null,admPickKey:null,admHist:false,admLog:false,admTopics:false,mtFolderOpen:false,trashOpen:false,usrTrashOpen:false,adm:null,usrSel:null,usrExam:null,reqId:null,exPaused:false,uWrongSel:{},showAllExp:false,rev:{}});V.histState.folder=null;V.histState.conflict=null;};
+  if(tab===V.tab){if(V.screen||V.edit||V.admReqs||V.admMT||V.admMTCreate||V.admMTView||V.admPickKey||V.admHist||V.admLog||V.admTopics||V.mtFolderOpen||V.trashOpen||V.usrTrashOpen||V.adm||V.usrSel)navPush(rst);return;}
   navPush(()=>{V.tab=tab;rst();if(tab!=="users")stopUsersWatch();if(tab==="users")V.usrList=null;if(tab==="admin"&&ADMIN){loadPendingCount();watchMTRestoreReqs();}});
 }
 window.addEventListener("popstate",e=>{if(e.state&&e.state.tab)applyState(e.state);});
@@ -1319,10 +1462,11 @@ function nav(){
   if(ADMIN)T.push(["admin","ড্যাশবোর্ড"],["users","ব্যবহারকারী"]);
   document.getElementById("nav").innerHTML=T.map(x=>'<button data-tab="'+x[0]+'"'+(V.tab===x[0]?' aria-current="page"':'')+'>'+x[1]+'</button>').join("");
 }
+
 /* ===== ১০. ইউজার স্ক্রিন (হোম + Season Revision, পছন্দ, পরীক্ষা, ট্র্যাশ, ফলাফল, অগ্রগতি) ===== */
 function homeMatches(){
   const txt=(V.homeQ||"").trim().toLowerCase();if(!txt)return [];
-  return Q.filter(x=>(x.q+" "+x.o.join(" ")+" "+x.t+" "+x.s+" "+(x.i||"")+" "+(x.y||"")+" "+(x.bn||"")+" "+(x.e||"")).toLowerCase().includes(txt));
+  return Q.filter(x=>x._srch.includes(txt));
 }
 function renderHomeSearch(){
   const box=document.getElementById("home-search-res");if(!box)return;
@@ -1396,8 +1540,8 @@ function home(){
   h+='<div id="home-n-warn" style="color:var(--bad);font-size:13px;font-weight:600;margin:-4px 0 6px;display:'+(overN?'block':'none')+'">সর্বোচ্চ '+bn(p.length)+'টি নেওয়া যাবে (বাটনে '+bn(p.length)+'টি হিসাব হবে)</div>';
   h+='<button type="button" class="btn alt sm adv-btn'+(V.homeAdv?' open':'')+'" data-act="toggle-home-adv" aria-expanded="'+(V.homeAdv?'true':'false')+'"><span>⚙️ আরও সেটিংস (Advanced Settings)</span><span>'+(V.homeAdv?'▲':'▼')+'</span></button>';
   h+='<div id="home-adv-wrap" class="adv-box" style="display:'+(V.homeAdv?'block':'none')+'">';
-  h+='<div class="row"><label>প্রতিষ্ঠান / সোর্স</label><select data-cfg="inst"><option value="">সব</option>'+insts.map(x=>'<option'+(c.inst===x?" selected":"")+'>'+esc(x)+'</option>').join("")+'</select></div>';
-  h+='<div class="row"><label>MCQ id/range</label><input type="text" data-cfg="mcq" placeholder="যেমন: q12, q20-q40 (ফাঁকা = সব)" value="'+esc(c.mcq||"")+'"></div>';
+  h+='<div class="row"><label>প্রতিষ্ঠান / সোর্স</label><select data-cfg="inst"><option value="">সব</option>'+insts.map(x=>'<option value="'+esc(x)+'"'+(String(c.inst||"").trim()===String(x).trim()?" selected":"")+'>'+esc(x)+'</option>').join("")+'</select></div>';
+  h+='<div class="row"><label>MCQ id/range</label><input type="text" data-cfg="mcq" placeholder="যেমন: B12, E20-E40 (ফাঁকা = সব)" value="'+esc(c.mcq||"")+'"></div>';
   h+='<div class="row"><label>প্রশ্নের ক্রম</label><select data-cfg="mode"><option value="subject"'+((c.mode||"subject")==="subject"?" selected":"")+'>বিষয় অনুযায়ী (বাংলা → English → GK → Math)</option><option value="mixed"'+(c.mode==="mixed"?" selected":"")+'>মিশ্র</option></select></div>';
   h+='<div class="row"><label>ক্রম</label><select data-cfg="order"><option value="rand"'+(c.order==="rand"?" selected":"")+'>র‍্যান্ডম</option><option value="serial"'+(c.order==="serial"?" selected":"")+'>সিরিয়াল</option></select></div>';
   h+='<div class="row"><label>উত্তর কখন দেখাবে</label><select data-cfg="reveal"><option value="instant"'+(c.reveal==="instant"?" selected":"")+'>প্রতিটা প্রশ্নের পরপরই</option><option value="end"'+(c.reveal==="end"?" selected":"")+'>পরীক্ষা শেষ করার পর</option></select></div>';
@@ -1440,7 +1584,8 @@ function listTab(kind){
     h+='<div class="panel">'+revisionBoxHtml("fav",fDiffPool);
     h+='<div class="row"><label>পরীক্ষার নাম</label><input type="text" id="lname" placeholder="যেমন: ফেভারিট টেস্ট ১" value="'+esc(V.draft.lname||"")+'"></div>';
     h+='<div class="row"><label>কোন প্রশ্ন আসবে</label><select data-cfg="favPool"><option value="new"'+(fp==="new"?" selected":"")+'>শুধু নতুন (এই Revision-এ)</option><option value="wrong"'+(fp==="wrong"?" selected":"")+'>ভুল করা (এই Revision-এ)</option><option value="all"'+(fp==="all"?" selected":"")+'>সব পছন্দের প্রশ্ন</option></select></div>';
-    const favReqN=c.favN||20,overFavN=pFav.length>0&&(+favReqN>pFav.length);     h+='<div class="row"><label>প্রশ্ন সংখ্যা</label><div style="display:flex;align-items:center;gap:6px"><input type="number" min="1" max="'+pFav.length+'" data-cfg="favN" value="'+favReqN+'" style="width:82px"><span id="fav-n-max" style="font-size:14px;font-weight:700;padding:4px 10px;border-radius:999px;background:var(--okbg);color:var(--ok);border:1px solid var(--ok);white-space:nowrap">/ '+bn(pFav.length)+'</span></div></div><div id="fav-n-warn" style="color:var(--bad);font-size:13px;font-weight:600;margin:-4px 0 6px;display:'+(overFavN?'block':'none')+'">সর্বোচ্চ '+bn(pFav.length)+'টি নেওয়া যাবে (বাটনে '+bn(pFav.length)+'টি হিসাব হবে)</div>';
+    const favReqN=c.favN||20,overFavN=pFav.length>0&&(+favReqN>pFav.length);
+    h+='<div class="row"><label>প্রশ্ন সংখ্যা</label><div style="display:flex;align-items:center;gap:6px"><input type="number" min="1" max="'+pFav.length+'" data-cfg="favN" value="'+favReqN+'" style="width:82px"><span id="fav-n-max" style="font-size:14px;font-weight:700;padding:4px 10px;border-radius:999px;background:var(--okbg);color:var(--ok);border:1px solid var(--ok);white-space:nowrap">/ '+bn(pFav.length)+'</span></div></div><div id="fav-n-warn" style="color:var(--bad);font-size:13px;font-weight:600;margin:-4px 0 6px;display:'+(overFavN?'block':'none')+'">সর্বোচ্চ '+bn(pFav.length)+'টি নেওয়া যাবে (বাটনে '+bn(pFav.length)+'টি হিসাব হবে)</div>';
     h+='<button type="button" class="btn alt sm adv-btn'+(V.favAdv?' open':'')+'" data-act="toggle-fav-adv" aria-expanded="'+(V.favAdv?'true':'false')+'"><span>⚙️ আরও সেটিংস (Advanced Settings)</span><span>'+(V.favAdv?'▲':'▼')+'</span></button><div id="fav-adv-wrap" class="adv-box" style="display:'+(V.favAdv?'block':'none')+'"><div class="row"><label>প্রশ্নের ক্রম</label><select data-cfg="favMode"><option value="subject"'+((c.favMode||"subject")==="subject"?" selected":"")+'>বিষয় অনুযায়ী (বাংলা → English → GK → Math)</option><option value="mixed"'+(c.favMode==="mixed"?" selected":"")+'>মিশ্র</option></select></div>';
     h+='<div class="row"><label>ক্রম</label><select data-cfg="favOrder"><option value="rand"'+((c.favOrder||"rand")==="rand"?" selected":"")+'>র‍্যান্ডম</option><option value="serial"'+(c.favOrder==="serial"?" selected":"")+'>সিরিয়াল</option></select></div>';
     h+='<div class="row"><label>উত্তর কখন দেখাবে</label><select data-cfg="reveal"><option value="instant"'+(c.reveal==="instant"?" selected":"")+'>প্রতিটা প্রশ্নের পরপরই</option><option value="end"'+(c.reveal==="end"?" selected":"")+'>পরীক্ষা শেষ করার পর</option></select></div>';
@@ -1587,11 +1732,9 @@ function examsView(){
 }
 const wrongList=()=>Object.keys(S.wrong).filter(id=>BY[id]).map(id=>BY[id]);
 function latestAnswerInfo(exams,id){
-  // ১. সরাসরি স্টেটে সংরক্ষিত তথ্য চেক (সুপারফাস্ট এবং মেমরি পেজিনেশন স্বাধীন)
   if(S.wrong && S.wrong[id] && typeof S.wrong[id]==="object" && S.wrong[id].a!==undefined){
     return {ans: S.wrong[id].a, time: S.wrong[id].at || 0};
   }
-  // ২. পুরনো ডেটার জন্য ব্যাকআপ ফলব্যাক (Attempt হিস্ট্রি থেকে খোঁজা)
   const list=(exams||[]).filter(x=>x&&!x.deletedAt&&!x.mtTrashedAt).slice().sort((a,b)=>(b.finishedAt||b.at||0)-(a.finishedAt||a.at||0));
   for(let i=0;i<list.length;i++){
     if(list[i].a&&list[i].a[id]!==undefined){
@@ -1605,27 +1748,20 @@ function latestAnswerInfo(exams,id){
 function renderWrongListUI(wr,exams,isAdminUser){
   if(!wr.length)return '<div class="panel meta">এখন কোনো ভুল প্রশ্ন নেই।</div>';
   const L=optL();
-
-  // ১. প্রতিটি প্রশ্নের সর্বশেষ ভুলের সময় হিসাব করে রিসেন্ট অনুযায়ী সাজানো (Newest Wrong First)
   const sortedWr = wr.slice().sort((a,b)=>{
     const ta = latestAnswerInfo(exams,a.id).time;
     const tb = latestAnswerInfo(exams,b.id).time;
     return tb - ta;
   });
-
-  // বিষয় ও টপিক ম্যাপিং
   const subMap={}, topMap={};
   sortedWr.forEach(q=>{
     subMap[q.s] = (subMap[q.s]||0) + 1;
     const tk = q.s+"||"+q.t;
     topMap[tk] = (topMap[tk]||0) + 1;
   });
-
   const subs = Object.keys(subMap).sort((a,b)=>subjRank(a)-subjRank(b));
   const curSub = V.usrSubj || "";
   const curTop = V.usrTopic || "";
-
-  // ফিল্টার অনুযায়ী প্রশ্ন বাছাই
   const visibleWr = sortedWr.filter(q=>{
     if(curSub && q.s !== curSub) return false;
     if(curTop && (q.s+"||"+q.t) !== curTop) return false;
@@ -1633,33 +1769,20 @@ function renderWrongListUI(wr,exams,isAdminUser){
   });
 
   let h = '';
-
-  // অ্যাডমিন ভিউতে গ্লোবাল স্লাইড বার (অন্যান্য সব টপিক/সাবজেক্টের টিক দেওয়া প্রশ্ন সহ মোট সংখ্যা দেখাবে)
   if(isAdminUser){
     const totalTicked = Object.keys(V.uWrongSel||{}).filter(id=>V.uWrongSel[id]&&BY[id]).length;
     h+='<div class="panel" style="position:sticky;top:0;z-index:4;border-color:var(--accent);background:var(--surface);box-shadow:0 4px 12px rgba(0,0,0,.08)"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><b>📊 স্লাইড তৈরি (বাছাই: <span id="uwrong-sel-cnt">'+bn(totalTicked)+'</span>টি)</b><div class="btn-row m-0"><button type="button" class="btn alt sm" data-act="uwrong-sel-all">বর্তমান পাতার সব বাছাই</button><button type="button" class="btn alt sm" data-act="uwrong-sel-none" style="color:var(--bad)">সব বাতিল</button><button type="button" class="btn sm" id="uwrong-slide-btn" data-act="uwrong-slide"'+(totalTicked?'':' disabled')+'>📊 Slide ('+bn(totalTicked)+'টি)</button></div></div></div>';
   }
-
-  // মাস্টার এক্সপ্ল্যানেশন বাটন
   h+='<div class="btn-row mb-10"><button class="btn alt sm" data-act="toggle-all-exp">'+(V.showAllExp?'সব ব্যাখ্যা বন্ধ করুন':'সব ব্যাখ্যা দেখুন')+'</button></div>';
-
-  // বিষয় (Subject) ফিল্টার চিপস
   h+='<div class="meta" style="margin-bottom:4px"><b>বিষয় ফিল্টার:</b></div><div class="chips mt-0"><button class="chip" data-act="usr-subj" data-sub="" aria-pressed="'+(!curSub)+'">সব বিষয় ('+bn(sortedWr.length)+')</button>'+subs.map(s=>'<button class="chip" data-act="usr-subj" data-sub="'+esc(s)+'" aria-pressed="'+(curSub===s)+'">'+esc(s)+' ('+bn(subMap[s])+')</button>').join("")+'</div>';
-
-  // বিষয় সিলেক্ট করা থাকলে বা সব বিষয়ের ভেতরে টপিক চিপস
   const relevantTopics = Object.keys(topMap).filter(k=>!curSub || k.startsWith(curSub+"||")).sort((a,b)=>topMap[b]-topMap[a]);
   if(relevantTopics.length > 1){
     h+='<div class="meta" style="margin-bottom:4px"><b>টপিক ফিল্টার:</b></div><div class="chips mt-0"><button class="chip" data-act="usrtop" data-key="" aria-pressed="'+(!curTop)+'">সব টপিক ('+bn(visibleWr.length)+')</button>'+relevantTopics.map(k=>'<button class="chip" data-act="usrtop" data-key="'+esc(k)+'" aria-pressed="'+(curTop===k)+'">'+esc(tlabel(k.split("||")[1]))+' ('+bn(topMap[k])+')</button>').join("")+'</div>';
   }
-
   h+='<p class="meta">সর্বশেষ ভুল করা প্রশ্ন সবার উপরে রাখা হয়েছে।</p>';
 
   visibleWr.forEach(q=>{
-    const inf = latestAnswerInfo(exams,q.id);
-    const last = inf.ans;
-    const chk = !!(V.uWrongSel && V.uWrongSel[q.id]);
-    const showExp = V.showAllExp || !!(V.rev && V.rev[q.id]);
-
+    const inf = latestAnswerInfo(exams,q.id), last = inf.ans, chk = !!(V.uWrongSel && V.uWrongSel[q.id]), showExp = V.showAllExp || !!(V.rev && V.rev[q.id]);
     h+='<div class="card"'+(isAdminUser&&chk?' style="border-color:var(--accent);background:rgba(47,91,234,.08)"':'')+'><div class="tags">'+(isAdminUser?'<input type="checkbox" data-act="uwrong-tog" data-qid="'+q.id+'"'+(chk?' checked':'')+' style="margin-right:2px" aria-label="স্লাইডের জন্য বাছুন">':'')+'<span>'+esc(q.s)+' – '+esc(tlabel(q.t))+'</span><span data-notr>ID: '+esc(q.id)+'</span>'+srcTag(q)+(q.v?'<span>উত্তর যাচাই হয়নি</span>':'')+cardDiffControl(q,isAdminUser)+(isAdminUser?'':'<button class="star" data-fav="'+q.id+'" aria-label="পছন্দ">'+(S.fav[q.id]?'★':'☆')+'</button>')+'</div><p class="q" style="font-size:16px;margin-bottom:6px">'+esc(q.q)+'</p>';
     q.o.forEach((o,i)=>{h+='<div class="'+(i===q.a?"opt ok":(i===last?"opt bad":"opt"))+'"><b>'+L[i]+'</b><span>'+esc(o)+'</span><i>'+(i===q.a?'সঠিক উত্তর':(i===last?(isAdminUser?'ছাত্রের উত্তর':'আপনার উত্তর'):''))+'</i></div>';});
     if(showExp) h+=expl(q);
@@ -2095,7 +2218,7 @@ function applyLogEntry(col,nextCol,useAfter,msgFn){
         if(val===null||(val&&val.deleted)){
           const del={deleted:true,id:c.id,upd:now};
           b.set(ref,del);
-          delete RAW[c.id]; // লোকাল মেমরি থেকে সরাসরি ডিলিট
+          delete RAW[c.id];
         }
         else{
           const obj=Object.assign({},val,{upd:now});
@@ -2106,7 +2229,7 @@ function applyLogEntry(col,nextCol,useAfter,msgFn){
       return b.commit();
     }).then(()=>DB.collection(nextCol).add({at:now,by:((firebase.auth().currentUser)||{}).email||"",label:entry.label,changes:entry.changes}))
       .then(()=>DB.collection(col).doc(doc.id).delete())
-      .then(()=>Promise.all([syncQuestionCache(),bumpQMeta(now,true)]))
+      .then(()=>{CACHE_MAX_UPD=Math.max(CACHE_MAX_UPD,now);return Promise.all([syncQuestionCache(),bumpQMeta(now,true)]);})
       .then(()=>{buildFrom(RAW);alert((useAfter?"আবার করা হয়েছে: ":"আনডু হয়েছে: ")+entry.label);render();});
   }).catch(err=>alert("সমস্যা: "+err.message));
 }
@@ -2196,7 +2319,7 @@ function impApply(){
 function admLock(id){const x=BY[id];if(x)writeAll([Object.assign({},x,{lock:!x.lock})],!x.lock?"তালা লাগানো":"তালা খোলা",true,false);}
 function findDupMatches(qTxt){
   const sk=simKey(qTxt);if(sk.length<5)return [];const exId=(V.edit&&V.edit!=="new")?V.edit:null;
-  return Q.filter(x=>(!exId||x.id!==exId)&&(simKey(x.q)===sk||(sk.length>=12&&(simKey(x.q).includes(sk)||sk.includes(simKey(x.q))))));
+  return Q.filter(x=>(!exId||x.id!==exId)&&(x._sim===sk||(sk.length>=12&&(x._sim.includes(sk)||sk.includes(x._sim)))));
 }
 function checkAdminDup(){
   const box=document.getElementById("a_dup_warn");if(!box)return;
@@ -2218,12 +2341,13 @@ function admSave(){
   const o4=[0,1,2,3].map(k=>gv("a_o"+k)),radEl=document.querySelector("input[name='a_ans_rad']:checked"),ansIdx=radEl?+radEl.value:0,po=parseOpts(o4,ansIdx);
   if(po.err){alert(po.err);return;}const o=po.opts;
   if(isNew){
-    const fsk=fullSimKey(q,o),qsk=simKey(q),ask=simKey(o[ansIdx]||""),exact=Q.find(x=>fullSimKey(x.q,x.o)===fsk||(simKey(x.q)===qsk&&simKey((x.o||[])[x.a]||"")===ask));
+    const fsk=fullSimKey(q,o),qsk=simKey(q),ask=simKey(o[ansIdx]||""),exact=Q.find(x=>fullSimKey(x.q,x.o)===fsk||(x._sim===qsk&&simKey((x.o||[])[x.a]||"")===ask));
     if(exact&&!confirm("⚠️ সতর্কতা: এই প্রশ্নটি আগে থেকেই ডেটাবেসে আছে!\r\n\r\nটপিক: "+exact.s+" – "+exact.t+"\r\nপ্রশ্ন: "+exact.q+"\r\n\r\nতবুও কি নতুন প্রশ্ন হিসেবে সেভ করবেন?"))return;
   }
   const btn=document.getElementById("adm-save");if(btn)btn.disabled=true;
+  let maxOrd=0;Q.forEach(x=>{if((x.ord||0)>maxOrd)maxOrd=x.ord||0;});
   const sp=splitSrc(gv("a_src")),rawExp=gv("a_exp"),pExt=parseExplText(rawExp,old),now=nextUpd();
-  const obj=Object.assign({},old,{s:sVal,t:tVal,q,o,a:ansIdx,i:sp.i,y:sp.y,bn:pExt.bn,e:pExt.e,ex:pExt.ex,rule:pExt.rule,explText:rawExp,diff:gv("a_diff")||"easy",v:document.getElementById("a_v").checked?0:1,ord:old.ord||(Q.length+1),ib:isNew?now:(old.ib||0),upd:now});
+  const obj=Object.assign({},old,{s:sVal,t:tVal,q,o,a:ansIdx,i:sp.i,y:sp.y,bn:pExt.bn,e:pExt.e,ex:pExt.ex,rule:pExt.rule,explText:rawExp,diff:gv("a_diff")||"easy",v:document.getElementById("a_v").checked?0:1,ord:old.ord||(maxOrd+1),ib:isNew?now:(old.ib||0),upd:now});
   const before=snapOf(id),after=clean(obj),scChg=isNew||(old.a!==obj.a||old.s!==obj.s||old.t!==obj.t);
   DB.collection("questions").doc(id).set(after).then(()=>{
     RAW[id]=after;logChanges([{id,before,after}],(isNew?"নতুন প্রশ্ন যোগ: ":"প্রশ্ন এডিট: ")+q.slice(0,40));obj.id=id;
@@ -2251,7 +2375,6 @@ function topicBulkRename(s,t){
   }
   if(!list.length)return render();
   if(V.adm)V.adm.key=newS+"||"+newT;
-  // টপিক রিনেম হলে যেন ছাত্রদের পুরনো হিস্ট্রি ও প্রোগ্রেস নতুন নামের সাথে সুন্দরভাবে সিঙ্ক হয়ে যায়
   writeAll(list.map(x=>Object.assign({},x,{s:newS,t:newT})),"টপিক রিনেম: "+t+" → "+newT,true,false).then(()=>{
     bumpQMeta(nextUpd(), true);
   });
@@ -2324,7 +2447,7 @@ const importPanel=()=>'<div class="panel" style="margin-top:12px"><h2 class="mt-
 function renderAdmSearch(){
   const box=document.getElementById("adm-all-res");if(!box)return;
   const txt=(V.admAllQ||"").trim().toLowerCase(),L=optL();if(!txt){box.innerHTML="";return;}
-  const list=Q.filter(x=>(x.q+" "+x.o.join(" ")+" "+x.t+" "+x.s+" "+(x.i||"")+" "+(x.y||"")+" "+(x.bn||"")+" "+(x.e||"")+" "+x.id).toLowerCase().includes(txt));
+  const list=Q.filter(x=>x._srch.includes(txt));
   let h='<p class="meta">পাওয়া গেছে: <b>'+bn(list.length)+'টি</b>'+(list.length>80?' (প্রথম ৮০টি দেখাচ্ছে)':'')+'</p>';
   list.slice(0,80).forEach(x=>{h+='<div class="card"><div class="tags"><span>'+esc(x.s)+' – '+esc(tlabel(x.t))+'</span><span data-notr>ID: '+esc(x.id)+'</span>'+(x.i?'<span>'+esc(x.i)+(x.y?' '+esc(x.y):'')+'</span>':'')+'<span>'+diffLbl(x.diff||"easy")+'</span></div><p class="q" style="font-size:16px;margin-bottom:6px">'+esc(x.q)+'</p><div class="meta">'+x.o.map((o,k)=>L[k]+') '+esc(o)).join(' · ')+'</div><div class="btn-row"><button class="btn alt sm" data-act="edit" data-qid="'+x.id+'">এডিট</button><button class="btn alt sm" data-act="del" data-qid="'+x.id+'" style="color:var(--bad)">মুছুন</button></div></div>';});
   box.innerHTML=h;trDom(box);
@@ -2492,7 +2615,6 @@ function adminView(){
   if(V.admHist)return histView();if(V.admPickKey)return admMTPickView();if(V.admMTCreate)return admMTFormView();if(V.admMTView)return admMTDetailView();
   if(V.admMT)return admMTView();if(V.admReqs)return admReqsView();return topicTree();
 }
-
 /* ===== ১৩. অ্যাডমিন: লাইভ মডেল টেস্ট, ৭ দিনের ট্র্যাশ/রিস্টোর, মেরিট লিস্ট ও ড্যাশবোর্ড ===== */
 const isLockedByOtherMT=(q,editMtId)=>!!(q.usedMT&&q.usedMT.some(id=>id!==editMtId));
 function mtSortSubjects(list,pref){pref=pref||[];const seen=[];list.forEach(s=>{if(!seen.includes(s))seen.push(s);});return seen.map((s,i)=>({s,r:pref.includes(s)?pref.indexOf(s):1000+subjRank(s),i})).sort((a,b)=>(a.r-b.r)||(a.i-b.i)).map(x=>x.s);}
@@ -2548,7 +2670,7 @@ function admMTPickFiltered(){
     if((mf==="new"&&used)||(mf==="used"&&!used))return false;
     if(pi==="__none"){if(x.i)return false;}else if(pi&&x.i!==pi)return false;
     if(pd&&(x.diff||"easy")!==pd)return false;if(idF&&!mcqMatch(idF,x,true))return false;
-    return !qTxt||(x.q+" "+x.o.join(" ")+" "+(x.i||"")+" "+(x.y||"")+" "+x.id).toLowerCase().includes(qTxt);
+    return !qTxt||x._srch.includes(qTxt);
   });
 }
 function admMTPickListHtml(){
@@ -2819,13 +2941,14 @@ function topicView(){
   h+='<div class="btn-row mb-10"><button class="btn alt sm" data-act="lock-all" data-v="1">🔒 সব তালা লাগান</button><button class="btn alt sm" data-act="lock-all" data-v="0">🔓 সব তালা খুলুন</button><button class="btn alt sm" data-act="lock-sel" data-v="1">🔒 নির্বাচিতে তালা</button><button class="btn alt sm" data-act="lock-sel" data-v="0">🔓 নির্বাচিতে খোলা</button></div>';
   h+='<div class="btn-row mb-10"><button class="btn alt sm" data-act="topic-verify"'+(unv?'':' disabled')+'>✓ সব যাচাইকৃত মার্ক করুন</button><button class="btn alt sm" data-act="topic-rename">✎ টপিক রিনেম করুন</button></div>';
   h+='<div class="panel"><div class="row"><label>সাজানো</label><select data-admsort="1"><option value="new"'+(sort==="new"?" selected":"")+'>নতুন আগে</option><option value="old"'+(sort==="old"?" selected":"")+'>পুরনো আগে</option><option value="ord"'+(sort==="ord"?" selected":"")+'>মূল ক্রম</option></select></div><div class="row"><label>খুঁজুন</label><input type="text" data-admtext="1" value="'+esc(V.adm.text||"")+'"></div></div>';
-  const list=qs.filter(x=>!txt||(x.q+" "+x.o.join(" ")+" "+x.id).toLowerCase().includes(txt)).sort((a,b)=>sort==="ord"?(a.ord||0)-(b.ord||0):(sort==="old"?(((a.ib||0)-(b.ib||0))||((a.ord||0)-(b.ord||0))):(((b.ib||0)-(a.ib||0))||((a.ord||0)-(b.ord||0)))));
+  const list=qs.filter(x=>!txt||x._srch.includes(txt)).sort((a,b)=>sort==="ord"?(a.ord||0)-(b.ord||0):(sort==="old"?(((a.ib||0)-(b.ib||0))||((a.ord||0)-(b.ord||0))):(((b.ib||0)-(a.ib||0))||((a.ord||0)-(b.ord||0)))));
   h+='<p class="meta">'+bn(list.length)+'টি দেখাচ্ছে'+(list.length>100?' (প্রথম ১০০টি)':'')+'</p>';
   list.slice(0,100).forEach(x=>{
     h+='<div class="card"><div class="tags"><span data-notr>ID: '+esc(x.id)+'</span>'+diffBadgeHtml(x.diff||"easy")+(b.last&&x.ib===b.last?'<span>সর্বশেষ ইমপোর্ট</span>':'')+(srcOf(x)?'<span>উৎস: '+esc(srcOf(x))+'</span>':'')+'</div><p class="q" style="font-size:16px;margin-bottom:6px">'+esc(x.q)+'</p><div class="meta">'+x.o.map((o,k)=>L[k]+') '+esc(o)).join(' · ')+'</div><div class="btn-row"><input type="checkbox" data-lsel="'+x.id+'"'+(V.lockSel&&V.lockSel[x.id]?' checked':'')+' style="width:20px;height:20px;margin-right:6px"><button class="btn alt sm" data-act="lock" data-qid="'+x.id+'">'+(x.lock?'🔓 তালা খুলুন':'🔒 তালা লাগান')+'</button><button class="btn alt sm" data-act="edit" data-qid="'+x.id+'">এডিট</button><button class="btn alt sm" data-act="del" data-qid="'+x.id+'" style="color:var(--bad)">মুছুন</button></div></div>';
   });
   return h;
 }
+
 /* ===== ১৪. ব্যবহারকারী মনিটরিং, ছাত্রের পূর্ণাঙ্গ প্রোগ্রেস, ট্র্যাশ ও পূর্ণ ব্যাকআপ ===== */
 const isLive=u=>{const d=u.data||{};return d.online!==false&&d.lastActive&&(Date.now()-d.lastActive)<120000;};
 function stopUsersWatch(){if(usrUnsub){usrUnsub();usrUnsub=null;}}
@@ -2863,7 +2986,15 @@ function fullBackup(){
   const out={kind:"quiz-full-backup-v2",at:Date.now(),users:[],modelTests:[],importBatches:[],mtRestoreRequests:[],appConfig:{}};
   return DB.collection("users").get().then(us=>{
     const jobs=[];
-    us.forEach(d=>{const uObj={uid:d.id,data:d.data(),attempts:[],drafts:[]};out.users.push(uObj);jobs.push(DB.collection("users").doc(d.id).collection("attempts").get().then(as=>as.forEach(a=>uObj.attempts.push({id:a.id,data:a.data()}))),DB.collection("users").doc(d.id).collection("drafts").get().then(ds=>ds.forEach(dr=>uObj.drafts.push({id:dr.id,data:dr.data()}))));});
+    us.forEach(d=>{
+      const uObj={uid:d.id,data:d.data(),attempts:[],drafts:[],revisions:[]};
+      out.users.push(uObj);
+      jobs.push(
+        DB.collection("users").doc(d.id).collection("attempts").get().then(as=>as.forEach(a=>uObj.attempts.push({id:a.id,data:a.data()}))),
+        DB.collection("users").doc(d.id).collection("drafts").get().then(ds=>ds.forEach(dr=>uObj.drafts.push({id:dr.id,data:dr.data()}))),
+        DB.collection("users").doc(d.id).collection("revisions").get().then(rs=>rs.forEach(rv=>uObj.revisions.push({id:rv.id,data:rv.data()})))
+      );
+    });
     return Promise.all(jobs);
   }).then(()=>DB.collection("modelTests").get()).then(ms=>{
     const jobs=[];ms.forEach(d=>{const t={id:d.id,data:d.data(),scores:[]};out.modelTests.push(t);jobs.push(DB.collection("modelTests").doc(d.id).collection("scores").get().then(ss=>ss.forEach(s=>t.scores.push({id:s.id,data:s.data()}))));});
@@ -2889,7 +3020,12 @@ function fullRestore(){
     let scores=0,atts=0;(obj.modelTests||[]).forEach(t=>{scores+=(t.scores||[]).length;});(obj.users||[]).forEach(u=>{atts+=(u.attempts||[]).length;});
     if(!confirm("ফাইল থেকে ফেরানো হবে:\n"+(obj.users||[]).length+" জন ব্যবহারকারীর অগ্রগতি ও "+atts+"টি পরীক্ষা\n"+(obj.modelTests||[]).length+"টি মডেল টেস্ট ও "+scores+"টি স্কোর\n\nচালিয়ে যাবেন?"))return;
     const ops=[];
-    (obj.users||[]).forEach(u=>{const r=DB.collection("users").doc(u.uid);ops.push({ref:r,data:u.data});(u.attempts||[]).forEach(a=>ops.push({ref:r.collection("attempts").doc(a.id),data:a.data}));(u.drafts||[]).forEach(dr=>ops.push({ref:r.collection("drafts").doc(dr.id),data:dr.data}));});
+    (obj.users||[]).forEach(u=>{
+      const r=DB.collection("users").doc(u.uid);ops.push({ref:r,data:u.data});
+      (u.attempts||[]).forEach(a=>ops.push({ref:r.collection("attempts").doc(a.id),data:a.data}));
+      (u.drafts||[]).forEach(dr=>ops.push({ref:r.collection("drafts").doc(dr.id),data:dr.data}));
+      (u.revisions||[]).forEach(rv=>ops.push({ref:r.collection("revisions").doc(rv.id),data:rv.data}));
+    });
     (obj.modelTests||[]).forEach(t=>{const r=DB.collection("modelTests").doc(t.id);ops.push({ref:r,data:t.data});(t.scores||[]).forEach(s=>ops.push({ref:r.collection("scores").doc(s.id),data:s.data}));});
     (obj.importBatches||[]).forEach(ib=>{const r=DB.collection("importBatches").doc(ib.id);ops.push({ref:r,data:ib.data});(ib.chunks||[]).forEach(c=>ops.push({ref:r.collection("chunks").doc(c.id),data:c.data}));});
     (obj.mtRestoreRequests||[]).forEach(r=>ops.push({ref:DB.collection("mtRestoreRequests").doc(r.id),data:r.data}));
@@ -2976,6 +3112,7 @@ function usrExamView(){
 
 /* ===== ১৫. অনুবাদ (TR_PAIRS) ও রেন্ডার ===== */
 const TR_PAIRS=[
+  ["(সব বিষয়ে কাস্টম সংখ্যা দেওয়া থাকায় উপরের প্রশ্ন সংখ্যা প্রযোজ্য নয়)","(Custom count set for all subjects; total count above is not used)"],
   ["সব ব্যাখ্যা দেখুন","Show All Explanations"],
   ["সব ব্যাখ্যা বন্ধ করুন","Hide All Explanations"],
   ["নির্বাচিতগুলো দেখুন","View Selected"],
@@ -3345,7 +3482,8 @@ app.addEventListener("click",e=>{
   if(t.id==="logout"){t.disabled=true;flushPendingRunningExams().then(()=>Promise.all([logUsage("logout"),pingPresence(false)])).then(()=>{clearSessionState();firebase.auth().signOut();}).catch(()=>{clearSessionState();firebase.auth().signOut();});return;}
 
   const act=t.dataset.act;
-  if(act==="toggle-fav-adv"){V.favAdv=!V.favAdv;const advW=document.getElementById("fav-adv-wrap");if(advW){advW.style.display=V.favAdv?"block":"none";t.classList.toggle("open",V.favAdv);t.setAttribute("aria-expanded",V.favAdv?"true":"false");if(t.lastElementChild)t.lastElementChild.textContent=V.favAdv?"▲":"▼";}else render();return;}   if(act==="toggle-home-adv"){
+  if(act==="toggle-fav-adv"){V.favAdv=!V.favAdv;const advW=document.getElementById("fav-adv-wrap");if(advW){advW.style.display=V.favAdv?"block":"none";t.classList.toggle("open",V.favAdv);t.setAttribute("aria-expanded",V.favAdv?"true":"false");if(t.lastElementChild)t.lastElementChild.textContent=V.favAdv?"▲":"▼";}else render();return;}
+  if(act==="toggle-home-adv"){
     V.homeAdv=!V.homeAdv;const advW=document.getElementById("home-adv-wrap");
     if(advW){advW.style.display=V.homeAdv?"block":"none";t.classList.toggle("open",V.homeAdv);t.setAttribute("aria-expanded",V.homeAdv?"true":"false");if(t.lastElementChild)t.lastElementChild.textContent=V.homeAdv?"▲":"▼";}else render();return;
   }
@@ -3357,7 +3495,9 @@ app.addEventListener("click",e=>{
     const sc=t.dataset.scope||"fav",k=REV_KEYS[sc],revs=availableRevs(sc),nxt=String((+revs[revs.length-1]||1)+1);
     S[k.revs]=S[k.revs]||{};S[k.revs][nxt]=S[k.revs][nxt]||{};
     S[k.wr]=S[k.wr]||{};S[k.wr][nxt]=S[k.wr][nxt]||{};
-    V.cfg[k.cfg]=nxt;savePrefs(true);
+    S[k.st]=S[k.st]||{};S[k.st][nxt]=S[k.st][nxt]||[0,0];
+    V.cfg[k.cfg]=nxt;saveStateCache();savePrefs(true);
+    if(UID&&DB&&STATE_OK)DB.collection("users").doc(UID).collection("revisions").doc(sc+"_"+nxt).set({scope:sc,revId:nxt,seen:{},wrong:{},st:[0,0],updated:Date.now()},{merge:true}).catch(()=>{});
     const yn=app.scrollTop;render();app.scrollTop=yn;return;
   }
   if(act==="reqedit")return navPush(()=>{V.reqId=t.dataset.qid;V.screen="reqedit";});
@@ -3496,7 +3636,9 @@ app.addEventListener("click",e=>{
   }
   if(act==="wrongopen")return navPush(()=>{V.usrTopic="";V.screen="wrong";});
   if(act==="mtwrongopen")return navPush(()=>{V.usrTopic="";V.screen="mtwrong";});
-  if(act==="toggle-all-exp"){     V.showAllExp = !V.showAllExp;     V.rev = {};     const yAll = app.scrollTop; render(); app.scrollTop = yAll; return;   }   if(act==="usr-subj"){     V.usrSubj = t.dataset.sub;     V.usrTopic = "";     return render();   }   if(act==="usrtop"){V.usrTopic=t.dataset.key;return render();}
+  if(act==="toggle-all-exp"){V.showAllExp=!V.showAllExp;V.rev={};const yAll=app.scrollTop;render();app.scrollTop=yAll;return;}
+  if(act==="usr-subj"){V.usrSubj=t.dataset.sub;V.usrTopic="";return render();}
+  if(act==="usrtop"){V.usrTopic=t.dataset.key;return render();}
   if(act==="uexam")return navPush(()=>{V.usrExam=t.dataset.exid;V.usrFilter="wrong";});
   if(t.dataset.ufilter){V.usrFilter=t.dataset.ufilter;return render();}
   if(act==="lock-all"||act==="lock-sel"){
@@ -3663,9 +3805,8 @@ app.addEventListener("change",e=>{
   if(t.dataset.cfg){
     c[t.dataset.cfg]=t.type==="checkbox"?t.checked:t.value;
     savePrefs(false);
-    // রিভিশন বা পুল বদলালে সাথে সাথে লাইভ কাউন্টার ও টপিক লিস্ট আপডেট করা
-    if(t.dataset.cfg==="homeRevId" || t.dataset.cfg==="pool" || t.dataset.cfg==="inst"){
-      const y=app.scrollTop; render(); app.scrollTop=y; return;
+    if(t.dataset.cfg==="homeRevId"||t.dataset.cfg==="favRevId"||t.dataset.cfg==="pool"||t.dataset.cfg==="favPool"||t.dataset.cfg==="inst"){
+      const y=app.scrollTop;render();app.scrollTop=y;return;
     }
   }
   else if(t.dataset.top){c.topics[t.dataset.top]=t.checked;savePrefs(false);}
@@ -3677,8 +3818,8 @@ app.addEventListener("input",e=>{
   const t=e.target;
   if(t.id==="exname"||t.id==="lname")V.draft[t.id]=t.value;
   else if(t.id==="em")V.authEmail=t.value;
-  else if(t.id==="home-q"){     V.homeQ=t.value;     clearTimeout(t._srchT);     t._srchT=setTimeout(()=>{ renderHomeSearch(); }, 200);   }
-  else if(t.id==="adm-all-q"){V.admAllQ=t.value;renderAdmSearch();}
+  else if(t.id==="home-q"){V.homeQ=t.value;clearTimeout(t._srchT);t._srchT=setTimeout(()=>{renderHomeSearch();},200);}
+  else if(t.id==="adm-all-q"){V.admAllQ=t.value;clearTimeout(t._srchT);t._srchT=setTimeout(()=>{renderAdmSearch();},200);}
   else if(t.id==="usr-q"){V.usrQ=t.value;renderUserList();}
   else if(t.id==="ulog-q"){V.ulog.q=t.value;renderUsageLogList();}
   else if(t.dataset.histq!==undefined){V.histState.q=t.value;const sy=app.scrollTop;render();app.scrollTop=sy;const hEl=document.querySelector("[data-histq]");if(hEl){hEl.focus();hEl.setSelectionRange(hEl.value.length,hEl.value.length);}}
@@ -3699,7 +3840,8 @@ app.addEventListener("input",e=>{
     const sub=t.dataset.imppfx,cleanP=t.value.toUpperCase().replace(/[^A-Z]/g,"");if(V.imp){V.imp.customPfx=V.imp.customPfx||{};V.imp.customPfx[sub]=cleanP;}if(t.value!==cleanP)t.value=cleanP;
     if(V.imp)V.imp.items.forEach(x=>{if(x.status==="new"&&!x.json.id&&resolvedItemSubj(x)===sub){const el=document.querySelector('[data-impid="'+x.i+'"]');if(el)el.textContent=cleanP?(cleanP+"…"):"অক্ষর দিন";}});
   }
-  else if(t.id==="a_s")showSugg("s",t.value);else if(t.id==="a_t")showSugg("t",t.value);else if(t.id==="a_src")showSugg("i",t.value);else if(t.id==="a_q")checkAdminDup();
+  else if(t.id==="a_s")showSugg("s",t.value);else if(t.id==="a_t")showSugg("t",t.value);else if(t.id==="a_src")showSugg("i",t.value);
+  else if(t.id==="a_q"){clearTimeout(t._dupT);t._dupT=setTimeout(()=>{checkAdminDup();},250);}
   else if(t.dataset.cfg==="n"||t.dataset.subn!==undefined){
     if(t.dataset.cfg==="n")V.cfg.n=t.value;
     else{
@@ -3712,7 +3854,13 @@ app.addEventListener("input",e=>{
     if(hw){const ovN=pN.length>0&&(+V.cfg.n>pN.length);hw.style.display=ovN?"block":"none";if(ovN)hw.textContent=tr("সর্বোচ্চ "+bn(pN.length)+"টি নেওয়া যাবে (বাটনে "+bn(pN.length)+"টি হিসাব হবে)");}
     if(sb)sb.textContent=tr(homeStartText(pN));if(hs){hs.innerHTML=homeLiveSummaryHtml(pN);trDom(hs);}
   }
-  else if(t.dataset.cfg==="favN"){     V.cfg.favN=t.value;const pFv=favMatchedPool(),fMaxEl=document.getElementById("fav-n-max"),fWrnEl=document.getElementById("fav-n-warn"),fsb=document.querySelector('[data-go="exam"][data-kind="fav"]');     if(fMaxEl)fMaxEl.textContent="/ "+bn(pFv.length);     if(fWrnEl){const ovF=pFv.length>0&&(+V.cfg.favN>pFv.length);fWrnEl.style.display=ovF?"block":"none";if(ovF)fWrnEl.textContent=tr("সর্বোচ্চ "+bn(pFv.length)+"টি নেওয়া যাবে (বাটনে "+bn(pFv.length)+"টি হিসাব হবে)");}     if(fsb)fsb.textContent=tr(favStartText(pFv));   }   else if(t.dataset.favsubn!==undefined){
+  else if(t.dataset.cfg==="favN"){
+    V.cfg.favN=t.value;const pFv=favMatchedPool(),fMaxEl=document.getElementById("fav-n-max"),fWrnEl=document.getElementById("fav-n-warn"),fsb=document.querySelector('[data-go="exam"][data-kind="fav"]');
+    if(fMaxEl)fMaxEl.textContent="/ "+bn(pFv.length);
+    if(fWrnEl){const ovF=pFv.length>0&&(+V.cfg.favN>pFv.length);fWrnEl.style.display=ovF?"block":"none";if(ovF)fWrnEl.textContent=tr("সর্বোচ্চ "+bn(pFv.length)+"টি নেওয়া যাবে (বাটনে "+bn(pFv.length)+"টি হিসাব হবে)");}
+    if(fsb)fsb.textContent=tr(favStartText(pFv));
+  }
+  else if(t.dataset.favsubn!==undefined){
     const fsNm=t.dataset.favsubn,fsv=t.value.trim(),fmx=+t.dataset.max||0;V.cfg.favSubN=V.cfg.favSubN||{};
     if(!fsv||+fsv<=0)delete V.cfg.favSubN[fsNm];else V.cfg.favSubN[fsNm]=fsv;
     document.querySelectorAll("[data-favsubwarn]").forEach(w=>{if(w.dataset.favsubwarn===fsNm){const over=fsv!==""&&(+fsv>fmx);w.style.display=over?"inline":"none";if(over)w.textContent=tr("সর্বোচ্চ "+bn(fmx)+"টি");}});
