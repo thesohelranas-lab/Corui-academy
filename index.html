@@ -86,7 +86,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 input[type=email],input[type=password],input[type=text],textarea{font:inherit;color:var(--ink);background:var(--bg);border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;width:100%}
 input[type=text]{margin-bottom:4px}
 button,input,select,textarea{font-family:inherit;font-variant-ligatures:common-ligatures}
-.q,.opt span,.exp{overflow-wrap:anywhere;word-break:normal}
+.q,.opt span,.exp{overflow-wrap:break-word;word-break:normal;hyphens:manual;-webkit-hyphens:manual}
 .opts-4{grid-template-columns:repeat(4,1fr)}.opts-2{grid-template-columns:1fr 1fr}.opts-1{grid-template-columns:1fr}
 @media (max-width:520px){.opts-4{grid-template-columns:1fr 1fr}.opts-2{grid-template-columns:1fr}}.opts-grid{gap:0 10px}
 .opt.skipok{background:#fff3b0;border-color:#e0b000;color:#222}.opt.skipok b{background:#e0b000;border-color:#e0b000;color:#222}
@@ -1390,16 +1390,18 @@ function cardDiffControl(q,isAdminView){
 }
 function composeExplText(q){
   if(q.explText)return q.explText;
+  var isEn = (q.s === "English" || q.s === "ইংরেজি");
   var lines=[];
-  lines.push("Q: ("+tlabel(q.t)+")");
-  if(q.bn)lines.push("Meaning: "+q.bn);
-  if(q.e)lines.push("Exp: "+q.e);
+  lines.push((isEn ? "Q: (" : "প্রশ্ন: (")+tlabel(q.t)+")");
+  if(q.bn)lines.push((isEn ? "Meaning: " : "অর্থ: ")+q.bn);
+  if(q.e)lines.push((isEn ? "Exp: " : "ব্যাখ্যা: ")+q.e);
   var ex=q.ex||[];
-  if(ex[0])lines.push("Ex 1: "+ex[0].q+(ex[0].a?" → "+ex[0].a:"")+(ex[0].src?" ["+ex[0].src+"]":"")+(ex[0].bn?"\r\n("+ex[0].bn+")":""));
-  if(ex[1])lines.push("Ex 2: "+ex[1].q+(ex[1].a?" → "+ex[1].a:"")+(ex[1].src?" ["+ex[1].src+"]":"")+(ex[1].bn?"\r\n("+ex[1].bn+")":""));
+  var exLbl = isEn ? "Ex" : "উদাহরণ";
+  if(ex[0])lines.push(exLbl+" 1: "+ex[0].q+(ex[0].a?" → "+ex[0].a:"")+(ex[0].src?" ["+ex[0].src+"]":"")+(ex[0].bn?"\r\n("+ex[0].bn+")":""));
+  if(ex[1])lines.push(exLbl+" 2: "+ex[1].q+(ex[1].a?" → "+ex[1].a:"")+(ex[1].src?" ["+ex[1].src+"]":"")+(ex[1].bn?"\r\n("+ex[1].bn+")":""));
   if(q.rule){
-    lines.push("Note: "+q.rule.t);
-    if(q.rule.ex)lines.push("Ex: "+q.rule.ex.q+(q.rule.ex.bn?"\r\n("+q.rule.ex.bn+")":""));
+    lines.push((isEn ? "Note: " : "নোট: ")+q.rule.t);
+    if(q.rule.ex)lines.push(exLbl+": "+q.rule.ex.q+(q.rule.ex.bn?"\r\n("+q.rule.ex.bn+")":""));
   }
   return lines.join("\r\n");
 }
@@ -1492,8 +1494,11 @@ function goTab(tab){
 }
 window.addEventListener("popstate",e=>{if(e.state&&e.state.tab)applyState(e.state);});
 function nav(){
-  const T=[["home","হোম"],["exams","পরীক্ষা"],["fav","পছন্দ"],["wrong","ভুল"],["prog","অগ্রগতি"]];
-  if(ADMIN)T.push(["admin","ড্যাশবোর্ড"],["users","ব্যবহারকারী"]);
+  const isEn=(S.lang||"en")==="en";
+  const T=isEn
+    ?[["home","Home"],["exams","Exams"],["fav","Favorites"],["wrong","Wrong"],["prog","Progress"]]
+    :[["home","হোম"],["exams","পরীক্ষা"],["fav","পছন্দ"],["wrong","ভুল"],["prog","অগ্রগতি"]];
+  if(ADMIN)T.push(isEn?["admin","Dashboard"]:["admin","ড্যাশবোর্ড"],isEn?["users","Users"]:["users","ব্যবহারকারী"]);
   document.getElementById("nav").innerHTML=T.map(x=>'<button data-tab="'+x[0]+'"'+(V.tab===x[0]?' aria-current="page"':'')+'>'+x[1]+'</button>').join("");
 }
 
@@ -3148,7 +3153,45 @@ function usrExamView(){
 
 /* ===== ১৫. অনুবাদ (TR_PAIRS) ও রেন্ডার ===== */
 const TR_PAIRS=[
+  ["(সব নির্বাচিত বিষয়ে কাস্টম সংখ্যা দেওয়া থাকায় উপরের প্রশ্ন সংখ্যা প্রযোজ্য নয়)","(Custom count set for all selected subjects; total count above is not used)"],
   ["(সব বিষয়ে কাস্টম সংখ্যা দেওয়া থাকায় উপরের প্রশ্ন সংখ্যা প্রযোজ্য নয়)","(Custom count set for all subjects; total count above is not used)"],
+  ["টপিক বেছে নিন। প্রতিটি বিষয়ের পাশে চাইলে আলাদা প্রশ্ন সংখ্যা (অটো/কাস্টম) লিখতে পারেন। প্রতি ভুল উত্তরে","Choose topics. You can set custom question counts beside each subject. For each wrong answer,"],
+  ["নম্বর কাটা যায়।","marks will be deducted."],
+  ["বিষয় ও টপিক বেছে নিন। প্রতিটি বিষয়ের পাশে চাইলে আলাদা প্রশ্ন সংখ্যা (অটো/কাস্টম) লিখতে পারেন।","Choose subjects and topics. You can set custom counts for each subject."],
+  ["নির্বাচিত "+bn(sel.length)+"টি প্রশ্ন।","selected questions."],
+  ["পরীক্ষায় ভুল করা প্রশ্ন এখানে নিজে থেকে জমা হবে। পরে ঠিক উত্তর দিলে সরে যাবে।","Questions you answered incorrectly will appear here automatically. They will be removed once answered correctly."],
+  ["সর্বোচ্চ "+bn(p.length)+"টি নেওয়া যাবে (বাটনে "+bn(p.length)+"টি হিসাব হবে)","Maximum allowed is "+bn(p.length)+" (button reflects "+bn(p.length)+")"],
+  ["সময় শেষ! পরীক্ষা স্বয়ংক্রিয়ভাবে জমা হয়েছে।","Time is up! Exam submitted automatically."],
+  ["এই পরীক্ষাটি ইতিমধ্যে অন্য ডিভাইস থেকে জমা দেওয়া হয়েছে!","This exam was already submitted from another device!"],
+  ["এই পরীক্ষাটি অন্য ডিভাইস থেকে জমা দেওয়া হয়েছে!","This exam was submitted from another device!"],
+  ["মডেল টেস্টটি আপনার ইতিহাসে ফিরিয়ে আনা হয়েছে।","The model test has been restored to your history."],
+  ["অ্যাডমিনের অনুমোদনের অপেক্ষায় আছে।","Waiting for admin approval."],
+  ["অনুরোধ অ্যাডমিনের অনুমোদনের অপেক্ষায় আছে।","Request is pending admin approval."],
+  ["সংশোধন প্রস্তাব অ্যাডমিনের কাছে পাঠানো হয়েছে।","Edit request sent to admin."],
+  ["মডেল টেস্ট ফিরিয়ে আনার অনুরোধ অ্যাডমিনের কাছে পাঠানো হয়েছে।","Restore request sent to admin."],
+  ["পরীক্ষাটি সফলভাবে ফিরিয়ে আনা হয়েছে!","Exam restored successfully!"],
+  ["নম্বর কাটা যায়","marks deducted"],
+  ["পরীক্ষা শেষ করার পর","After finishing exam"],
+  ["প্রতিটা প্রশ্নের পরপরই","After each question"],
+  ["সক্রিয় / শিডিউলকৃত (সময়ে লাইভ হবে)","Active / Scheduled (Will go live on time)"],
+  ["ড্রাফট / বন্ধ (ইউজার দেখবে না)","Draft / Closed (Hidden from users)"],
+  ["একবার উত্তর দিলে বদলানো যাবে না","Locked once answered (Cannot change)"],
+  ["আগে ব্যবহৃত প্রশ্ন বাদ দিন (Lock)","Exclude previously used questions (Lock)"],
+  ["অটো-আনুপাতিক বণ্টন করতে মোট প্রশ্ন সংখ্যা","Total questions for auto-proportional split"],
+  ["প্রকাশ ও শুরুর সময় (Schedule)","Publish & Start Time (Schedule)"],
+  ["শেষের সময়","End Time"],
+  ["মোট সময় (মিনিট, ফাঁকা রাখলে অটো)","Total time (mins, blank for auto)"],
+  ["নেগেটিভ মার্ক (প্রতি ভুলে)","Negative mark (per wrong answer)"],
+  ["ক্লিক করে টপিক অনুযায়ী ভুল প্রশ্ন দেখুন →","Tap to view wrong questions by topic →"],
+  ["শুধু মডেল টেস্টগুলোতে করা ভুল প্রশ্ন দেখুন →","View questions wrong in Model Tests →"],
+  ["অংশ নেওয়া সব মডেল টেস্টের ইতিহাস, ফলাফল ও মেরিট লিস্ট দেখুন →","View history, results, and merit lists of all model tests →"],
+  ["মুছে ফেলা পরীক্ষা ও মডেল টেস্ট এখান থেকে ফিরিয়ে আনুন →","Restore deleted exams and model tests from here →"],
+  ["পাঠানো প্রস্তাব ও রিস্টোরের অবস্থা (Approved / Rejected) দেখুন →","View sent proposals & restore status (Approved / Rejected) →"],
+  ["ছাত্রের ডিলিট করা পরীক্ষা ও মডেল টেস্ট দেখুন বা রিস্টোর করুন →","View or restore student's deleted exams and model tests →"],
+  ["মুছে ফেলা পরীক্ষা ও মডেল টেস্ট এখানে ৭ দিন জমা থাকবে। ৭ দিন পর স্থায়ীভাবে মুছে যাবে।","Deleted exams & model tests stay here for 7 days, then get permanently removed."],
+  ["নিচ থেকে টপিক বেছে নিলে এখানে বিষয় ও কঠিনতার অনুপাত দেখাবে।","Select topics below to see subject split and difficulty ratio."],
+  ["নিচ থেকে টপিক বাছাই করলে এখানে Target, Picked, Avail, বণ্টন ও কঠিনতা দেখাবে।","Select topics below to see Target, Picked, Avail, split & difficulty."],
+  ["আপনি এখনো কোনো সংশোধন বা রিস্টোর অনুরোধ পাঠাননি।","You haven't sent any edit or restore requests yet."],
   ["সব ব্যাখ্যা দেখুন","Show All Explanations"],
   ["সব ব্যাখ্যা বন্ধ করুন","Hide All Explanations"],
   ["নির্বাচিতগুলো দেখুন","View Selected"],
@@ -3423,12 +3466,35 @@ const TR_PAIRS=[
   ["মিলেছে","matched"],
   ["সর্বোচ্চ","Max"]
 ].sort((a,b)=>b[0].length-a[0].length);
-function tr(html){if((S.lang||"en")!=="en")return html;html=html.replace(/(\d)\s*(টি|জন)/g,"$1");for(let i=0;i<TR_PAIRS.length;i++)html=html.split(TR_PAIRS[i][0]).join(TR_PAIRS[i][1]);return html;}
+function tr(html){
+  if((S.lang||"en")!=="en")return html;
+  // সংখ্যা থাকুক বা না থাকুক, এককভাবে 'টি' বা 'জন' থাকলে ইংলিশ মোডে বাদ দেওয়া
+  html=html.replace(/(\d+)\s*(টি|জন)/g,"$1").replace(/(^|\s)(টি|জন)(?=\s|[.,;:!?\)\/<>]|$)/g,"$1");
+  for(let i=0;i<TR_PAIRS.length;i++){
+    if(html.indexOf(TR_PAIRS[i][0])!==-1){
+      html=html.split(TR_PAIRS[i][0]).join(TR_PAIRS[i][1]);
+    }
+  }
+  return html;
+}
 function trDom(root){
   if((S.lang||"en")!=="en"||!root)return;
-  const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,null),nodes=[];while(w.nextNode())nodes.push(w.currentNode);
-  nodes.forEach(n=>{const p=n.parentNode;if(p&&p.closest&&p.closest(".q,.opt span,.exp,[data-notr],.sugg-list,.dup-warn"))return;const t=n.nodeValue;if(/[\u0980-\u09FF]/.test(t))n.nodeValue=tr(t);});
-  root.querySelectorAll("[placeholder]").forEach(el=>{el.placeholder=tr(el.placeholder);});
+  const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,null),nodes=[];
+  while(w.nextNode())nodes.push(w.currentNode);
+  nodes.forEach(n=>{
+    const p=n.parentNode;
+    // ডাটাবেস কনটেন্ট ও ইউজার ইনপুট এলাকা বাদ দেওয়া (যাতে কখনো ডাটাবেসের বাংলা নষ্ট না হয়)
+    if(p&&p.closest&&p.closest(".q,.opt span,.exp,[data-notr],.sugg-list,.dup-warn,textarea,input[type=text]"))return;
+    let t=n.nodeValue;
+    if(/[\u0980-\u09FF]/.test(t)){
+      n.nodeValue=tr(t);
+    }
+  });
+  root.querySelectorAll("[placeholder]").forEach(el=>{
+    if(!el.closest(".exp, textarea, [data-notr]")){
+      el.placeholder=tr(el.placeholder);
+    }
+  });
 }
 
 let _lastV="";
