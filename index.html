@@ -1390,12 +1390,17 @@ function cardDiffControl(q,isAdminView){
 }
 function composeExplText(q){
   if(q.explText)return q.explText;
-  const lines=["Question- ("+tlabel(q.t)+")"];
-  if(q.bn)lines.push("Bangla Meaning: "+q.bn);if(q.e)lines.push("Explanation: "+q.e);
-  const ex=q.ex||[];
-  if(ex[0])lines.push("Example 1: "+ex[0].q+(ex[0].a?" → "+ex[0].a:"")+(ex[0].src?" ["+ex[0].src+"]":"")+(ex[0].bn?"\r\n("+ex[0].bn+")":""));
-  if(ex[1])lines.push("Example 2: "+ex[1].q+(ex[1].a?" → "+ex[1].a:"")+(ex[1].src?" ["+ex[1].src+"]":"")+(ex[1].bn?"\r\n("+ex[1].bn+")":""));
-  if(q.rule){lines.push("Exceptional Rule: "+q.rule.t);if(q.rule.ex)lines.push("Example: "+q.rule.ex.q+(q.rule.ex.bn?"\r\n("+q.rule.ex.bn+")":""));}
+  var lines=[];
+  lines.push("Q: ("+tlabel(q.t)+")");
+  if(q.bn)lines.push("Meaning: "+q.bn);
+  if(q.e)lines.push("Exp: "+q.e);
+  var ex=q.ex||[];
+  if(ex[0])lines.push("Ex 1: "+ex[0].q+(ex[0].a?" → "+ex[0].a:"")+(ex[0].src?" ["+ex[0].src+"]":"")+(ex[0].bn?"\r\n("+ex[0].bn+")":""));
+  if(ex[1])lines.push("Ex 2: "+ex[1].q+(ex[1].a?" → "+ex[1].a:"")+(ex[1].src?" ["+ex[1].src+"]":"")+(ex[1].bn?"\r\n("+ex[1].bn+")":""));
+  if(q.rule){
+    lines.push("Note: "+q.rule.t);
+    if(q.rule.ex)lines.push("Ex: "+q.rule.ex.q+(q.rule.ex.bn?"\r\n("+q.rule.ex.bn+")":""));
+  }
   return lines.join("\r\n");
 }
 function parseExplText(raw,qObj){
