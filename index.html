@@ -1669,7 +1669,7 @@ function examCardInner(id,idx){
   const revMode=e.reveal||V.cfg.reveal,showTop=(e.showTopic!==undefined)?e.showTopic:V.cfg.showTopic,a=e.a[id],answered=a!==undefined,show=answered&&revMode==="instant",isLocked=!!(e.lock&&answered)||(revMode==="instant"&&answered);
   let h='<div class="meta">প্রশ্ন '+bn(idx+1)+(isLocked?' · 🔒 লক':'')+'</div><div class="tags">'+(q.id?'<span data-notr>ID: '+esc(q.id)+'</span>':'')+(showTop?'<span data-notr>'+esc(q.s)+' – '+esc(q.t)+'</span>':'')+(q.i?'<span data-notr>'+esc(q.i)+(q.y?' '+esc(q.y):'')+'</span>':'')+cardDiffControl(q,false)+'<button class="star" data-fav="'+id+'" aria-label="পছন্দের তালিকায় রাখুন">'+(S.fav[id]?'★':'☆')+'</button></div><p class="q">'+esc(q.q)+'</p><div class="opts-grid '+optClass(q.o)+'">';
   q.o.forEach((t,k)=>{let c="opt",m=a===k?'✓ নির্বাচিত':'';if(a===k)c+=" sel";if(isLocked)c+=" locked-btn";if(show){if(k===q.a){c+=" ok";m="✔️";}else if(k===a){c+=" bad";m="❌";}}h+='<button class="'+c+'" data-id="'+id+'" data-k="'+k+'"'+(isLocked?' disabled':'')+'><b>'+L[k]+'</b><span>'+esc(t)+'</span><i>'+m+'</i></button>';});
-  h+='</div>';if(answered&&!show)h+='<div class="meta">উত্তর সেভ হয়েছে। ফলাফল শেষে দেখতে পারবেন।</div>';if(show)h+=expl(q);
+  h+='</div>';if(show)h+=expl(q);
   return h;
 }
 function exam(){
