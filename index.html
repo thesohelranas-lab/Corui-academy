@@ -1094,26 +1094,49 @@ function boot(){
   firebase.auth().onAuthStateChanged(user=>{
     clearSessionState();
     if(!user){UID=null;DB=null;ADMIN=false;booted=true;render();return;}
-    UID=user.uid;DB=firebase.firestore();ADMIN=(user.email||"").toLowerCase()===ADMIN_EMAIL.toLowerCase();booted=false;render();
-    loadUserDoc().then(()=>{
-      startPresence();if(ADMIN){watchPendingReqs();watchMTRestoreReqs();}else{watchMyNotifications();}logUsage("session_start");
-      return Promise.all([
-        DB.collection("appConfig").doc("qMeta").get().then(sn=>{if(sn.exists){const d=sn.data()||{};QMETA={qUpd:d.qUpd||0,scoreVer:d.scoreVer||0,totalCount:(d.totalCount!=null?d.totalCount:null),fullSyncAt:d.fullSyncAt||0};}}).catch(()=>{}),
-        loadTopicConfig()
-      ]).then(()=>loadQuestions(false)).then(()=>{
-        QERR="";
-        if(ADMIN){
-          const cnt=dbCount();
-          if(QMETA.totalCount!==cnt){const nu=nextUpd();QMETA.totalCount=cnt;QMETA.fullSyncAt=nu;DB.collection("appConfig").doc("qMeta").set({totalCount:cnt,fullSyncAt:nu,qUpd:nu,scoreVer:nu,updated:Date.now()},{merge:true}).catch(()=>{});}
-          return false;
+    UID=user.uid;DB=firebase.firestore();ADMIN=(user.email||"").toLowerCase()===ADMIN_EMAIL.toLowerCase();
+    
+    // ১. লোকাল ক্যাশ থেকে চোখের পলকে আগের প্রোগ্রেস লোড করা (ইনস্ট্যান্ট স্ক্রিন ওপেন)
+    loadStateCache(UID);
+    booted=false;render();
+
+    // ২. সার্ভারের সব কাজ একসাথে (Parallel) চালানো
+    startPresence();
+    if(ADMIN){watchPendingReqs();watchMTRestoreReqs();}else{watchMyNotifications();}
+    logUsage("session_start");
+
+    const pUser = loadUserDoc();
+    const pQMeta = DB.collection("appConfig").doc("qMeta").get().then(sn=>{
+      if(sn.exists){const d=sn.data()||{};QMETA={qUpd:d.qUpd||0,scoreVer:d.scoreVer||0,totalCount:(d.totalCount!=null?d.totalCount:null),fullSyncAt:d.fullSyncAt||0};}
+    }).catch(()=>{});
+    const pTopics = loadTopicConfig();
+    const pQuestions = loadQuestions(false).catch(err=>{QERR=(err&&err.message)||"error";});
+
+    Promise.all([pUser, pQMeta, pTopics, pQuestions]).then(()=>{
+      QERR="";
+      if(ADMIN){
+        const cnt=dbCount();
+        if(QMETA.totalCount!==cnt){
+          const nu=nextUpd();QMETA.totalCount=cnt;QMETA.fullSyncAt=nu;
+          DB.collection("appConfig").doc("qMeta").set({totalCount:cnt,fullSyncAt:nu,qUpd:nu,scoreVer:nu,updated:Date.now()},{merge:true}).catch(()=>{});
         }
-        return checkQMismatchAndSync();
-      }).catch(err=>{console.warn(err);QERR=(err&&err.message)||"error";});
+      }else{
+        checkQMismatchAndSync();
+      }
     }).catch(err=>console.warn(err))
-      .then(()=>{watchModelTests();watchUserDoc();watchQMeta();watchTopics();mergeLocalRunningExams();if(hasFavPending())flushPendingFavs(true);return loadDrafts();})
+      .then(()=>{
+        watchModelTests();watchUserDoc();watchQMeta();watchTopics();
+        mergeLocalRunningExams();
+        if(hasFavPending())flushPendingFavs(true);
+        return loadDrafts();
+      })
       .catch(()=>{draftsReady=true;})
-      .then(()=>{if(Q.length&&STATE_OK&&QMETA.scoreVer>(S.lastScoreSync||0))return recomputeMyProgressAndScores(QMETA.scoreVer);})
-      .catch(()=>{}).then(()=>{checkExpiredModelTests();booted=true;render();history.replaceState(snap(),"","#"+V.tab);});
+      .then(()=>{
+        if(Q.length&&STATE_OK&&QMETA.scoreVer>(S.lastScoreSync||0))return recomputeMyProgressAndScores(QMETA.scoreVer);
+      })
+      .catch(()=>{}).then(()=>{
+        checkExpiredModelTests();booted=true;render();history.replaceState(snap(),"","#"+V.tab);
+      });
   });
 }
 function authScreen(){
