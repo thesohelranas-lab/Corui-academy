@@ -1448,7 +1448,8 @@ function card(q,sel,extraTags,isAdminView,forceExp){
   }
 
   const srcBadge = q.i ? '<span data-notr>উৎস: '+esc(q.i)+(q.y?' '+esc(q.y):'')+'</span>' : '';
-  let h='<div class="card"><div class="tags">'+(q.id?'<span data-notr>ID: '+esc(q.id)+'</span>':'')+diffBadgeHtml(q.diff||"easy")+srcBadge+(q.v?'<span>উত্তর যাচাই হয়নি</span>':'')+cardDiffControl(q,isAdminView)+rwTag+(isAdminView?'':'<button class="star" data-fav="'+q.id+'" aria-label="পছন্দের তালিকায় রাখুন">'+(S.fav[q.id]?'★':'☆')+'</button>')+'</div><p class="q">'+esc(q.q)+'</p>';
+  const unvBadge = (ADMIN && q.v) ? '<span>উত্তর যাচাই হয়নি</span>' : '';
+  let h='<div class="card"><div class="tags">'+(q.id?'<span data-notr>ID: '+esc(q.id)+'</span>':'')+srcBadge+unvBadge+cardDiffControl(q,isAdminView)+rwTag+(isAdminView?'':'<button class="star" data-fav="'+q.id+'" aria-label="পছন্দের তালিকায় রাখুন">'+(S.fav[q.id]?'★':'☆')+'</button>')+'</div><p class="q">'+esc(q.q)+'</p>';
   q.o.forEach((t,k)=>{let c="opt",m="";if(k===q.a){c+=(sel===undefined?" skipok":" ok");m="✔️";}else if(k===sel){c+=" bad";m="❌";}h+='<div class="'+c+'"><b>'+L[k]+'</b><span>'+esc(t)+'</span><i>'+m+'</i></div>';});
   if(showExp)h+=expl(q);
   h+='<div class="btn-row">';
