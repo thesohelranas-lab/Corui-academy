@@ -1423,8 +1423,19 @@ const expl=q=>'<div class="exp">'+esc(composeExplText(q))+'</div>';
 function card(q,sel,extraTags,isAdminView,forceExp){
   if(!q)return '';
   const L=optL();
-  const showExp=(forceExp!==undefined)?forceExp:(V.showAllExp||(V.rev&&V.rev[q.id]));
-  let h='<div class="card"><div class="tags">'+(q.id?'<span data-notr>ID: '+esc(q.id)+'</span>':'')+'<span data-notr>'+esc(q.s)+' – '+esc(tlabel(q.t))+'</span>'+(q.i?'<span data-notr>'+esc(q.i)+(q.y?' '+esc(q.y):'')+'</span>':'')+(isAdminView&&q.v?'<span>উত্তর যাচাই হয়নি</span>':'')+(extraTags||'')+cardDiffControl(q,isAdminView)+(isAdminView?'':'<button class="star" data-fav="'+q.id+'" aria-label="পছন্দের তালিকায় রাখুন">'+(S.fav[q.id]?'★':'☆')+'</button>')+'</div><p class="q">'+esc(q.q)+'</p>';
+  const showExp = (forceExp !== undefined) ? forceExp : (V.showAllExp || (V.rev && V.rev[q.id]));
+  
+  let rwTag = "";
+  if(!isAdminView && S && S.st){
+    const stArr = S.st[q.id];
+    const rCnt = stArr ? stArr[0] : 0;
+    const wCnt = stArr ? stArr[1] : 0;
+    if(rCnt > 0 || wCnt > 0){
+      rwTag = '<span style="background:var(--bg);color:var(--ink);font-weight:700;border:1px solid var(--line);border-radius:999px;padding:1px 7px" title="আপনার সঠিক ও ভুলের আজীবন হিসাব">R'+bn(rCnt)+'-w'+bn(wCnt)+'</span>';
+    }
+  }
+
+  let h='<div class="card"><div class="tags"><span>'+esc(q.s)+' – '+esc(tlabel(q.t))+'</span>'+(q.id?'<span data-notr>ID: '+esc(q.id)+'</span>':'')+(q.i?'<span>'+esc(q.i)+(q.y?' '+esc(q.y):'')+'</span>':'')+cardDiffControl(q,isAdminView)+rwTag+(isAdminView?'':'<button class="star" data-fav="'+q.id+'" aria-label="পছন্দের তালিকায় রাখুন">'+(S.fav[q.id]?'★':'☆')+'</button>')+'</div><p class="q">'+esc(q.q)+'</p>';
   q.o.forEach((t,k)=>{let c="opt",m="";if(k===q.a){c+=(sel===undefined?" skipok":" ok");m="✔️";}else if(k===sel){c+=" bad";m="❌";}h+='<div class="'+c+'"><b>'+L[k]+'</b><span>'+esc(t)+'</span><i>'+m+'</i></div>';});
   if(showExp)h+=expl(q);
   h+='<div class="btn-row">';
