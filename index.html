@@ -2724,26 +2724,30 @@ function admMTPickListHtml(){
     // ১. সোর্স ট্যাগ
     const srcBadge = q.i ? '<span data-notr>উৎস: '+esc(q.i)+(q.y?' '+esc(q.y):'')+'</span>' : '<span>উৎস নেই</span>';
 
-    // ২. মডেল টেস্ট ট্র্যাক (MT: 3)
+    // ২. অ্যাকাডেমির মডেল টেস্ট ব্যবহারের সার্বজনীন ইতিহাস (ছাত্র ফিল্টারের সাথে সম্পর্ক নেই)
     const uList=q.usedMT||[];
     let mtUsageTag="";
     if(uList.length){
-      const lastMtId=uList[uList.length-1];
-      const lastMtObj=mtById(lastMtId);
-      const lastMtName=lastMtObj?(lastMtObj.title.length>18?lastMtObj.title.slice(0,18)+"…":lastMtObj.title):"MT";
-      mtUsageTag='<span style="background:var(--warnbg);color:var(--warn);font-weight:700;border:1px solid var(--warn);border-radius:999px;padding:1px 7px" title="মডেল টেস্টে মোট ব্যবহার">🏆 MT: '+bn(uList.length)+' ('+esc(lastMtName)+')</span>';
+      const lastMtId = uList[uList.length - 1];
+      const allMTs = (MT_LIST || []).concat(MT_TRASH || []);
+      const matchedMt = allMTs.find(m => m.id === lastMtId);
+      const lastMtTitle = matchedMt ? matchedMt.title : (lastMtId.replace(/^mt_/, "MT "));
+      const shortTitle = lastMtTitle.length > 20 ? lastMtTitle.slice(0, 20) + "…" : lastMtTitle;
+      mtUsageTag='<span style="background:var(--warnbg);color:var(--warn);font-weight:700;border:1px solid var(--warn);border-radius:999px;padding:1px 7px" title="অ্যাকাডেমির মডেল টেস্টে মোট ব্যবহার">🏆 MT: '+bn(uList.length)+' ('+esc(shortTitle)+')</span>';
     }
 
-    // ৩. নির্বাচিত ছাত্রের নিজস্ব সেলফ-প্র্যাকটিস ট্র্যাক (STP: 2)
+    // ৩. শুধুমাত্র নির্বাচিত ছাত্রের নিজস্ব সেলফ-প্র্যাকটিস ট্র্যাক (মডেল টেস্ট ১০০% বাদ দিয়ে)
     let stuUsageTag="";
-    if(selSt){
-      let lastPracTime=0, lastAns=undefined, pracCount=0;
-      const regList=(V.uatt&&V.uatt.uid===selUid?V.uatt.items:[]).filter(x=>x&&!x.mtId&&!x.deletedAt&&!x.mtTrashedAt);
+    if(selUid && selSt){
+      let lastPracTime = 0, lastAns = undefined, pracCount = 0;
+      // শুধুমাত্র সাধারণ সেলফ-প্র্যাকটিস (হোম/পছন্দ/ভুল) থেকে পরীক্ষাগুলো নেওয়া হচ্ছে
+      const regList = (V.uatt && V.uatt.uid===selUid ? (V.uatt.items||[]) : []).filter(x=>x && !x.mtId && !x.deletedAt && !x.mtTrashedAt);
+      
       for(let aIdx=0; aIdx<regList.length; aIdx++){
-        const exObj=regList[aIdx];
+        const exObj = regList[aIdx];
         if(exObj.a && exObj.a[q.id]!==undefined){
           pracCount++;
-          const tTime=(exObj.ansAt&&exObj.ansAt[q.id]) || exObj.finishedAt || exObj.at || 0;
+          const tTime = (exObj.ansAt && exObj.ansAt[q.id]) || exObj.finishedAt || exObj.at || 0;
           if(tTime > lastPracTime){
             lastPracTime = tTime;
             lastAns = exObj.a[q.id];
@@ -2751,11 +2755,19 @@ function admMTPickListHtml(){
         }
       }
 
-      if(!pracCount){
+      // ছাত্রের আজীবনের সেলফ-প্র্যাকটিস সংখ্যা সমন্বয়
+      const stCount = selSt.st && selSt.st[q.id];
+      const lifetimeTotal = stCount ? (stCount[0] + stCount[1]) : 0;
+      const mtUsedByAcad = (q.usedMT || []).length;
+      const estimatedPrac = Math.max(pracCount, lifetimeTotal - mtUsedByAcad);
+
+      if(!estimatedPrac){
         stuUsageTag='<span style="background:var(--bg);color:var(--muted);border-radius:999px;padding:1px 7px">👤 STP: 0 (New)</span>';
       }else{
-        const isCorrect = (lastAns !== undefined) ? (lastAns === q.a) : true;
+        const currentlyWrong = !!(selSt.wrong && selSt.wrong[q.id]);
+        const isCorrect = (lastAns !== undefined) ? (lastAns === q.a) : !currentlyWrong;
         const resIcon = isCorrect ? "✓" : "✕";
+        
         let timeTxt = "";
         if(lastPracTime > 0){
           const dAgo = Math.max(0, Math.floor((Date.now() - lastPracTime) / 864e5));
@@ -2764,7 +2776,7 @@ function admMTPickListHtml(){
 
         const bgCol = isCorrect ? "var(--okbg)" : "var(--badbg)";
         const txtCol = isCorrect ? "var(--ok)" : "var(--bad)";
-        stuUsageTag = '<span style="background:'+bgCol+';color:'+txtCol+';font-weight:700;border:1px solid '+txtCol+';border-radius:999px;padding:1px 7px" title="ছাত্রের নিজস্ব প্র্যাকটিস">👤 STP: '+bn(pracCount)+' ('+(timeTxt?timeTxt+' · ':'')+resIcon+')</span>';
+        stuUsageTag = '<span style="background:'+bgCol+';color:'+txtCol+';font-weight:700;border:1px solid '+txtCol+';border-radius:999px;padding:1px 7px" title="ছাত্রের নিজস্ব প্র্যাকটিস (মডেল টেস্ট বাদে)">👤 STP: '+bn(estimatedPrac)+' ('+(timeTxt?timeTxt+' · ':'')+resIcon+')</span>';
       }
     }
 
@@ -2782,7 +2794,8 @@ function admMTPickView(){
   const diffOpts='<option value=""'+(!pd?' selected':'')+'>সব কঠিনতা</option><option value="easy"'+(pd==="easy"?' selected':'')+'>🟢 শুধু সহজ (Easy)</option><option value="medium"'+(pd==="medium"?' selected':'')+'>🟡 শুধু মাঝারি (Medium)</option><option value="hard"'+(pd==="hard"?' selected':'')+'>🔴 শুধু কঠিন (Hard)</option>';
   
   const curStuUid=V.mtForm.pickStudent||"";
-  const stuOpts='<option value="">-- ছাত্র ট্র্যাক: বন্ধ --</option>'+(V.usrList||[]).map(u=>'<option value="'+esc(u.uid)+'"'+(curStuUid===u.uid?' selected':'')+'>'+esc(userName(u))+'</option>').join('');
+  const uListUsers = (V.usrList || []);
+  const stuOpts='<option value="">-- ছাত্র ট্র্যাক: বন্ধ --</option>'+uListUsers.map(u=>'<option value="'+esc(u.uid)+'"'+(curStuUid===u.uid?' selected':'')+'>'+esc(userName(u))+'</option>').join('');
 
   return backBtn("mt-pick-done","নির্বাচন শেষ")+'<h1>প্রশ্ন নির্বাচন: '+esc(tlabel(t))+'</h1><p class="meta">এই টপিকে মোট প্রশ্ন: <b>'+bn(allQ.length)+'</b>টি · নির্বাচিত: <b id="mt-pick-cnt">'+bn(hp)+'</b>টি</p><div class="panel">'+
     '<div class="row"><label>ছাত্র ট্র্যাক (STP)</label><select id="mt-pick-student">'+stuOpts+'</select></div>'+
@@ -3941,7 +3954,7 @@ app.addEventListener("click",e=>{
   }
   if(act==="adm-mt")return navPush(()=>{Object.assign(V,{admMT:true,mtTab:"active",admMTCreate:false,admMTView:null,admPickKey:null});});
   if(act==="mt-tab"){V.mtTab=t.dataset.mttab||"active";return render();}
-  if(act==="mt-new")return navPush(()=>{V.admMTCreate=true;V.mtForm=freshMTForm();});
+  if(act==="mt-new"){     if(!V.usrList&&!V.usrLoading)watchUsers();     return navPush(()=>{V.admMTCreate=true;V.mtForm=freshMTForm();});   }
   if(act==="mt-edit")return openEditModelTest(t.dataset.mtid);
   if(act==="mt-list"){V.admMTCreate=false;V.admMTView=null;return render();}
   if(act==="mt-details")return navPush(()=>{V.admMTView=t.dataset.mtid;});
@@ -3950,7 +3963,11 @@ app.addEventListener("click",e=>{
   if(act==="mt-lock-one")return toggleOneQRelease(t.dataset.mtid,t.dataset.qid,true);
   if(act==="mt-trash")return trashModelTest(t.dataset.mtid);if(act==="mt-restore")return restoreModelTest(t.dataset.mtid);if(act==="mt-purge")return purgeModelTest(t.dataset.mtid,false);
   if(act==="mt-lb")return showMTLeaderboard(t.dataset.mtid);
-  if(act==="mt-pick-open"){V.mtFormScroll=app.scrollTop;return navPush(()=>{V.admPickKey=t.dataset.key;V.admPickQ="";V.admPickId="";V.mtForm.pickInst="";V.mtForm.pickDiff="";V.pickRev={};});}
+  if(act==="mt-pick-open"){
+    if(!V.usrList&&!V.usrLoading)watchUsers();
+    V.mtFormScroll=app.scrollTop;
+    return navPush(()=>{V.admPickKey=t.dataset.key;V.admPickQ="";V.admPickId="";V.mtForm.pickInst="";V.mtForm.pickDiff="";V.pickRev={};});
+  }
   if(act==="pick-revq"){
     V.pickRev=V.pickRev||{};V.pickRev[t.dataset.qid]=!V.pickRev[t.dataset.qid];
     const lst=document.getElementById("mt-pick-list");if(lst){lst.innerHTML=admMTPickListHtml();trDom(lst);}else{const yp=app.scrollTop;render();app.scrollTop=yp;}return;
@@ -4034,6 +4051,17 @@ app.addEventListener("change",e=>{
   if(t.id==="mt-pick-filter"){V.mtForm.filter=t.value;const y=app.scrollTop;render();app.scrollTop=y;return;}
   if(t.id==="mt-pick-inst"){V.mtForm.pickInst=t.value;const y=app.scrollTop;render();app.scrollTop=y;return;}
   if(t.id==="mt-pick-diff"){V.mtForm.pickDiff=t.value;const y=app.scrollTop;render();app.scrollTop=y;return;}
+  if(t.id==="mt-pick-student"){
+    V.mtForm.pickStudent=t.value;
+    const lst=document.getElementById("mt-pick-list");
+    if(t.value){
+      if(!V.uatt || V.uatt.uid!==t.value || !V.uatt.loaded){
+        loadUserAttempts(t.value, true);
+      }
+    }
+    if(lst){lst.innerHTML=admMTPickListHtml();trDom(lst);}
+    return;
+  }
   if(t.id==="mt-pick-student"){
     V.mtForm.pickStudent=t.value;
     if(t.value && (!V.uatt || V.uatt.uid!==t.value)){
