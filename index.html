@@ -2714,20 +2714,79 @@ function admMTPickFiltered(){
 }
 function admMTPickListHtml(){
   const L=optL(),list=admMTPickFiltered();let h='<p class="meta">'+bn(list.length)+'টি দেখাচ্ছে</p>';
+  const selUid=V.mtForm.pickStudent||"";
+  const selUser=selUid?(V.usrList||[]).find(x=>x.uid===selUid):null;
+  const selSt=selUser?stOf(selUser):null;
+
   list.forEach(q=>{
     const checked=!!(V.mtForm.picked&&V.mtForm.picked[q.id]),used=isLockedByOtherMT(q,V.mtForm.editMtId),hasAns=(typeof q.a==="number"&&q.a>=0&&q.a<q.o.length),showExp=!!(V.pickRev&&V.pickRev[q.id]);
-    const tags='<div class="tags"><span data-notr>ID: '+esc(q.id)+'</span>'+diffBadgeHtml(q.diff||"easy")+(q.i?'<span>উৎস: <span data-notr>'+esc(q.i)+(q.y?' '+esc(q.y):'')+'</span></span>':'<span>উৎস নেই</span>')+(used?'<span style="color:var(--bad)">আগের টেস্টে ব্যবহৃত</span>':'')+(q.v?'<span>উত্তর যাচাই হয়নি</span>':'')+'</div>';
-    h+='<div class="card" style="display:flex;gap:10px;align-items:flex-start'+(checked?';border-color:var(--accent);background:rgba(47,91,234,.10)':'')+'"><input type="checkbox" data-act="mt-pick-tog" data-qid="'+q.id+'"'+(checked?' checked':'')+' style="margin-top:4px"><div style="flex:1">'+tags+'<p class="q" style="font-size:16px;margin:0 0 6px">'+esc(q.q)+'</p><div class="meta m-0" data-notr>'+q.o.map((o,k)=>'<div style="margin:2px 0;'+(hasAns&&k===q.a?'color:var(--ok);font-weight:700':'')+'">'+L[k]+') '+esc(o)+'</div>').join('')+'</div>'+(showExp?expl(q):'')+'<div class="btn-row"><button type="button" class="btn alt sm" data-act="pick-revq" data-qid="'+q.id+'">'+(showExp?'ব্যাখ্যা লুকান':'ব্যাখ্যা দেখুন')+'</button><button type="button" class="btn alt sm" data-act="edit" data-qid="'+q.id+'">✎ এডিট</button></div></div></div>';
+    
+    // ১. সোর্স ট্যাগ
+    const srcBadge = q.i ? '<span data-notr>উৎস: '+esc(q.i)+(q.y?' '+esc(q.y):'')+'</span>' : '<span>উৎস নেই</span>';
+
+    // ২. মডেল টেস্ট ট্র্যাক (MT: 3)
+    const uList=q.usedMT||[];
+    let mtUsageTag="";
+    if(uList.length){
+      const lastMtId=uList[uList.length-1];
+      const lastMtObj=mtById(lastMtId);
+      const lastMtName=lastMtObj?(lastMtObj.title.length>18?lastMtObj.title.slice(0,18)+"…":lastMtObj.title):"MT";
+      mtUsageTag='<span style="background:var(--warnbg);color:var(--warn);font-weight:700;border:1px solid var(--warn);border-radius:999px;padding:1px 7px" title="মডেল টেস্টে মোট ব্যবহার">🏆 MT: '+bn(uList.length)+' ('+esc(lastMtName)+')</span>';
+    }
+
+    // ৩. নির্বাচিত ছাত্রের নিজস্ব সেলফ-প্র্যাকটিস ট্র্যাক (STP: 2)
+    let stuUsageTag="";
+    if(selSt){
+      let lastPracTime=0, lastAns=undefined, pracCount=0;
+      const regList=(V.uatt&&V.uatt.uid===selUid?V.uatt.items:[]).filter(x=>x&&!x.mtId&&!x.deletedAt&&!x.mtTrashedAt);
+      for(let aIdx=0; aIdx<regList.length; aIdx++){
+        const exObj=regList[aIdx];
+        if(exObj.a && exObj.a[q.id]!==undefined){
+          pracCount++;
+          const tTime=(exObj.ansAt&&exObj.ansAt[q.id]) || exObj.finishedAt || exObj.at || 0;
+          if(tTime > lastPracTime){
+            lastPracTime = tTime;
+            lastAns = exObj.a[q.id];
+          }
+        }
+      }
+
+      if(!pracCount){
+        stuUsageTag='<span style="background:var(--bg);color:var(--muted);border-radius:999px;padding:1px 7px">👤 STP: 0 (New)</span>';
+      }else{
+        const isCorrect = (lastAns !== undefined) ? (lastAns === q.a) : true;
+        const resIcon = isCorrect ? "✓" : "✕";
+        let timeTxt = "";
+        if(lastPracTime > 0){
+          const dAgo = Math.max(0, Math.floor((Date.now() - lastPracTime) / 864e5));
+          timeTxt = dAgo === 0 ? "today" : bn(dAgo) + "d ago";
+        }
+
+        const bgCol = isCorrect ? "var(--okbg)" : "var(--badbg)";
+        const txtCol = isCorrect ? "var(--ok)" : "var(--bad)";
+        stuUsageTag = '<span style="background:'+bgCol+';color:'+txtCol+';font-weight:700;border:1px solid '+txtCol+';border-radius:999px;padding:1px 7px" title="ছাত্রের নিজস্ব প্র্যাকটিস">👤 STP: '+bn(pracCount)+' ('+(timeTxt?timeTxt+' · ':'')+resIcon+')</span>';
+      }
+    }
+
+    const tags='<div class="tags"><span data-notr>ID: '+esc(q.id)+'</span>'+diffBadgeHtml(q.diff||"easy")+srcBadge+mtUsageTag+stuUsageTag+(q.v?'<span>উত্তর যাচাই হয়নি</span>':'')+'</div>';
+    h+='<div class="card" style="display:flex;gap:10px;align-items:flex-start'+(checked?';border-color:var(--accent);background:rgba(47,91,234,.10)':'')+'"><input type="checkbox" data-act="mt-pick-tog" data-qid="'+q.id+'"'+(checked?' checked':'')+' style="margin-top:4px"><div style="flex:1">'+tags+'<p class="q" style="font-size:16px;margin:0 0 6px">'+esc(q.q)+'</p><div class="meta m-0">'+q.o.map((o,k)=>'<div style="margin:2px 0;'+(hasAns&&k===q.a?'color:var(--ok);font-weight:700':'')+'">'+L[k]+') '+esc(o)+'</div>').join('')+'</div>'+(showExp?expl(q):'')+'<div class="btn-row"><button type="button" class="btn alt sm" data-act="pick-revq" data-qid="'+q.id+'">'+(showExp?'ব্যাখ্যা লুকান':'ব্যাখ্যা দেখুন')+'</button><button type="button" class="btn alt sm" data-act="edit" data-qid="'+q.id+'">✎ এডিট</button></div></div></div>';
   });
   return h;
 }
+
 function admMTPickView(){
   const [s,t]=V.admPickKey.split("||"),allQ=Q.filter(x=>x.s===s&&x.t===t),hp=allQ.filter(x=>V.mtForm.picked&&V.mtForm.picked[x.id]).length;
   const mf=V.mtForm.filter||"new",pi=V.mtForm.pickInst||"",pd=V.mtForm.pickDiff||"",instCnt={};let noneCnt=0;
   allQ.forEach(x=>{if(x.i)instCnt[x.i]=(instCnt[x.i]||0)+1;else noneCnt++;});
   const instOpts='<option value="">সব প্রতিষ্ঠান ('+bn(allQ.length)+')</option>'+Object.keys(instCnt).sort(COLL.compare).map(i=>'<option data-notr value="'+esc(i)+'"'+(pi===i?' selected':'')+'>'+esc(i)+' ('+bn(instCnt[i])+')</option>').join('')+(noneCnt?'<option value="__none"'+(pi==="__none"?' selected':'')+'>উৎস নেই ('+bn(noneCnt)+')</option>':'');
   const diffOpts='<option value=""'+(!pd?' selected':'')+'>সব কঠিনতা</option><option value="easy"'+(pd==="easy"?' selected':'')+'>🟢 শুধু সহজ (Easy)</option><option value="medium"'+(pd==="medium"?' selected':'')+'>🟡 শুধু মাঝারি (Medium)</option><option value="hard"'+(pd==="hard"?' selected':'')+'>🔴 শুধু কঠিন (Hard)</option>';
-  return backBtn("mt-pick-done","নির্বাচন শেষ")+'<h1>প্রশ্ন নির্বাচন: <span data-notr>'+esc(tlabel(t))+'</span></h1><p class="meta">এই টপিকে নির্বাচিত: <b id="mt-pick-cnt">'+bn(hp)+'</b>টি</p><div class="panel"><div class="row"><label>দেখান</label><select id="mt-pick-filter"><option value="new"'+(mf==="new"?" selected":"")+'>শুধু নতুন (অন্য মডেল টেস্টে আসেনি)</option><option value="used"'+(mf==="used"?" selected":"")+'>শুধু ব্যবহৃত</option><option value="all"'+(mf==="all"?" selected":"")+'>সব</option></select></div><div class="row"><label>উৎস / প্রতিষ্ঠান</label><select id="mt-pick-inst">'+instOpts+'</select></div><div class="row"><label>কঠিনতার স্তর</label><select id="mt-pick-diff">'+diffOpts+'</select></div><input type="text" id="mt-pick-id" placeholder="MCQ ID / Range (যেমন: 1-50, B1-B50, B72)…" value="'+esc(V.admPickId||"")+'"><input type="text" id="mt-pick-srch" placeholder="প্রশ্ন, অপশন বা উৎস লিখে খুঁজুন…" value="'+esc(V.admPickQ||"")+'"><div class="btn-row"><button type="button" class="btn alt sm" data-act="mt-pick-all">সব নির্বাচন</button><button type="button" class="btn alt sm" data-act="mt-pick-none">সব বাদ</button></div></div><div id="mt-pick-list">'+admMTPickListHtml()+'</div>';
+  
+  const curStuUid=V.mtForm.pickStudent||"";
+  const stuOpts='<option value="">-- ছাত্র ট্র্যাক: বন্ধ --</option>'+(V.usrList||[]).map(u=>'<option value="'+esc(u.uid)+'"'+(curStuUid===u.uid?' selected':'')+'>'+esc(userName(u))+'</option>').join('');
+
+  return backBtn("mt-pick-done","নির্বাচন শেষ")+'<h1>প্রশ্ন নির্বাচন: '+esc(tlabel(t))+'</h1><p class="meta">এই টপিকে মোট প্রশ্ন: <b>'+bn(allQ.length)+'</b>টি · নির্বাচিত: <b id="mt-pick-cnt">'+bn(hp)+'</b>টি</p><div class="panel">'+
+    '<div class="row"><label>ছাত্র ট্র্যাক (STP)</label><select id="mt-pick-student">'+stuOpts+'</select></div>'+
+    '<div class="row"><label>দেখান</label><select id="mt-pick-filter"><option value="new"'+(mf==="new"?" selected":"")+'>শুধু নতুন (অন্য মডেল টেস্টে আসেনি)</option><option value="used"'+(mf==="used"?" selected":"")+'>শুধু ব্যবহৃত</option><option value="all"'+(mf==="all"?" selected":"")+'>সব</option></select></div><div class="row"><label>উৎস / প্রতিষ্ঠান</label><select id="mt-pick-inst">'+instOpts+'</select></div><div class="row"><label>কঠিনতার স্তর</label><select id="mt-pick-diff">'+diffOpts+'</select></div><input type="text" id="mt-pick-id" placeholder="MCQ ID / Range (যেমন: 1-50, B1-B50, B72)…" value="'+esc(V.admPickId||"")+'"><input type="text" id="mt-pick-srch" placeholder="প্রশ্ন, অপশন বা উৎস লিখে খুঁজুন…" value="'+esc(V.admPickQ||"")+'"><div class="btn-row"><button type="button" class="btn alt sm" data-act="mt-pick-all">সব নির্বাচন</button><button type="button" class="btn alt sm" data-act="mt-pick-none">সব বাদ</button></div></div><div id="mt-pick-list">'+admMTPickListHtml()+'</div>';
 }
 const mtAvail=(s,t,f)=>Q.filter(x=>x.s===s&&x.t===t&&(!f.exUsed||!isLockedByOtherMT(x,f.editMtId)||!!(f.picked&&f.picked[x.id]))).length;
 const pickedFor=(s,t,f)=>Q.filter(x=>x.s===s&&x.t===t&&f.picked&&f.picked[x.id]).length;
@@ -2812,7 +2871,8 @@ function admMTFormView(){
         const isSel=f.selTopics&&f.selTopics[key],cVal=(f.custom&&f.custom[key])!=null?f.custom[key]:"",pkN=pickedFor(s,t,f),isBlue=!!isSel&&pkN>0;
         const rowSt=isBlue?'border:1.5px solid var(--accent);background:rgba(47,91,234,.12);border-radius:10px;padding:6px 8px;margin-top:6px':'border-top:1px solid var(--line);padding-top:6px';
         const overMax=cVal!==""&&(+cVal>qs.length),pickNote=(isBlue&&+cVal>0&&+cVal<pkN);
-        h+='<div class="row" style="'+rowSt+';align-items:center;flex-wrap:wrap"><input type="checkbox" data-mttop="'+esc(key)+'"'+(isSel?' checked':'')+'><label style="flex:1;margin:0"><span data-notr>'+esc(tlabel(t))+'</span> <small>(উপলব্ধ '+bn(qs.length)+' · বাছাই '+bn(pkN)+((V.cfg.mtSort||"")==="least"?' · ব্যবহৃত '+bn(topicStat(T[s][g][t]).used)+'/'+bn(T[s][g][t].length):'')+')</small>'+(isBlue?' <span style="background:var(--accent);color:var(--accent-ink);font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap">✔ বাছাই '+bn(pkN)+'টি</span>':'')+'</label><input type="number" min="0" max="'+qs.length+'" placeholder="অটো" data-mtcust="'+esc(key)+'" data-max="'+qs.length+'" data-pkn="'+pkN+'" value="'+esc(cVal)+'" style="width:75px"'+(!isSel?' disabled':'')+'><small data-mtcustwarn="'+esc(key)+'" style="color:var(--bad);display:'+(overMax?'inline':'none')+'">সর্বোচ্চ '+bn(qs.length)+'</small><button type="button" class="btn alt sm" data-act="mt-pick-open" data-key="'+esc(key)+'"'+(!isSel?' disabled style="opacity:.4"':'')+'>বাছাই</button><div class="meta" data-mtpicknote="'+esc(key)+'" style="margin:0 0 4px;flex-basis:100%;color:var(--accent);display:'+(pickNote?'block':'none')+'">বাছাই করা '+bn(pkN)+'টি থেকে র‍্যান্ডম '+bn(+cVal)+'টি যাবে</div></div>';
+        const totAllQ = T[s][g][t].length;
+        h+='<div class="row" style="'+rowSt+';align-items:center;flex-wrap:wrap"><input type="checkbox" data-mttop="'+esc(key)+'"'+(isSel?' checked':'')+'><label style="flex:1;margin:0">'+esc(tlabel(t))+' <small>(মোট '+bn(totAllQ)+' · উপলব্ধ '+bn(qs.length)+' · বাছাই '+bn(pkN)+((V.cfg.mtSort||"")==="least"?' · ব্যবহৃত '+bn(topicStat(T[s][g][t]).used)+'/'+bn(totAllQ):'')+')</small>'+(isBlue?' <span style="background:var(--accent);color:var(--accent-ink);font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap">✔ বাছাই '+bn(pkN)+'টি</span>':'')+'</label><input type="number" min="0" max="'+qs.length+'" placeholder="অটো" data-mtcust="'+esc(key)+'" data-max="'+qs.length+'" data-pkn="'+pkN+'" value="'+esc(cVal)+'" style="width:75px"'+(!isSel?' disabled':'')+'><small data-mtcustwarn="'+esc(key)+'" style="color:var(--bad);display:'+(overMax?'inline':'none')+'">সর্বোচ্চ '+bn(qs.length)+'</small><button type="button" class="btn alt sm" data-act="mt-pick-open" data-key="'+esc(key)+'"'+(!isSel?' disabled style="opacity:.4"':'')+'>বাছাই</button><div class="meta" data-mtpicknote="'+esc(key)+'" style="margin:0 0 4px;flex-basis:100%;color:var(--accent);display:'+(pickNote?'block':'none')+'">বাছাই করা '+bn(pkN)+'টি থেকে র‍্যান্ডম '+bn(+cVal)+'টি যাবে</div></div>';
       });
     });
     h+='</div>';
@@ -3974,6 +4034,15 @@ app.addEventListener("change",e=>{
   if(t.id==="mt-pick-filter"){V.mtForm.filter=t.value;const y=app.scrollTop;render();app.scrollTop=y;return;}
   if(t.id==="mt-pick-inst"){V.mtForm.pickInst=t.value;const y=app.scrollTop;render();app.scrollTop=y;return;}
   if(t.id==="mt-pick-diff"){V.mtForm.pickDiff=t.value;const y=app.scrollTop;render();app.scrollTop=y;return;}
+  if(t.id==="mt-pick-student"){
+    V.mtForm.pickStudent=t.value;
+    if(t.value && (!V.uatt || V.uatt.uid!==t.value)){
+      loadUserAttempts(t.value, true);
+    }
+    const lst=document.getElementById("mt-pick-list");
+    if(lst){lst.innerHTML=admMTPickListHtml();trDom(lst);}
+    return;
+  }
   if(t.id&&/^mt_/.test(t.id)){
     const mf=V.mtForm;
     if(t.id==="mt_ex_used"){mf.exUsed=t.checked;const y=app.scrollTop;render();app.scrollTop=y;return;}
