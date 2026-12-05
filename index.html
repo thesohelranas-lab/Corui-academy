@@ -2511,8 +2511,17 @@ function checkAdminDup(){
   box.innerHTML=h+'</div>';trDom(box);
 }
 function admSave(){
-  const isNew=V.edit==="new";let id=isNew?"":V.edit;const old=isNew?{}:(BY[V.edit]||{}),sVal=gv("a_s"),tVal=gv("a_t"),q=gv("a_q");
-  if(!sVal||!tVal){alert("বিষয় ও টপিক লিখুন।");return;}if(!q){alert("প্রশ্ন ফাঁকা রাখা যাবে না।");return;}
+  const isNew=V.edit==="new";let id=isNew?"":V.edit;const old=isNew?{}:(BY[V.edit]||{}),sVal=gv("a_s");
+  const a_tEl=document.getElementById("a_t");let tVal=a_tEl?a_tEl.value:gv("a_t");
+  if(tVal==="__new__"){
+    tVal=gv("a_t_custom");
+    if(!tVal){alert("নতুন টপিকের নাম লিখুন।");return;}
+    if(sVal==="English"&&!/^(?:Grammar|Vocabulary|Literature)(?::|\b)/i.test(tVal)){
+      tVal="Grammar: "+tVal;
+    }
+  }
+  const q=gv("a_q");
+  if(!sVal||!tVal){alert("বিষয় ও টপিক নির্বাচন করুন।");return;}if(!q){alert("প্রশ্ন ফাঁকা রাখা যাবে না।");return;}
   if(isNew){
     const pfx=idPrefix(sVal),cMap={};
     if(!pfx){let asked=prompt("নতুন বিষয় '"+sVal+"'-এর জন্য ID অক্ষর লিখুন (যেমন: I, P, C):");if(!asked)return;asked=asked.trim().toUpperCase().replace(/[^A-Z]/g,"");if(!asked){alert("বৈধ ইংরেজি অক্ষর না দিলে সেভ হবে না।");return;}cMap[sVal]=asked;}
@@ -2610,11 +2619,35 @@ function showSugg(kind,filter){
   box.classList.add("open");
 }
 const closeSuggs=()=>document.querySelectorAll(".sugg-list.open").forEach(el=>el.classList.remove("open"));
+function admTopicOpts(sVal,curT){
+  const list=[];masterTopics().forEach(mt=>{if(mt.s===sVal&&!list.includes(mt.t))list.push(mt.t);});
+  let hasCur=false;
+  let h=list.map(t=>{if(t===curT)hasCur=true;return '<option value="'+esc(t)+'"'+(t===curT?' selected':'')+'>'+esc(tlabel(t))+'</option>';}).join("");
+  if(curT&&!hasCur){h='<option value="'+esc(curT)+'" selected>'+esc(tlabel(curT))+'</option>'+h;}
+  h+='<option value="__new__">+ নতুন টপিক যোগ করুন...</option>';
+  return h;
+}
+function syncAdminExpTopic(sVal,tVal){
+  const expEl=document.getElementById("a_exp");if(!expEl)return;
+  const cleanT=tlabel(tVal||"");if(!cleanT)return;
+  const hdr=(isEnglishSubj(sVal)?"Q: (":"প্রশ্ন: (")+cleanT+")";
+  const lines=expEl.value.replace(/\r\n?/g,"\n").split("\n");
+  if(lines.length&&/^(?:Question-|Q\s*[-:]|প্রশ্ন\s*:)\s*\([^\r\n]*\)/i.test(lines[0].trim())){
+    lines[0]=hdr;expEl.value=lines.join("\n");
+  }else if(!expEl.value.trim()){
+    expEl.value=hdr+"\n";
+  }
+}
 function editForm(){
-  const isNew=V.edit==="new",x=isNew?{s:"",t:"",q:"",o:["","","",""],a:0,i:"",y:"",bn:"",e:"",diff:"easy",v:1}:BY[V.edit];
+  const isNew=V.edit==="new",x=isNew?{s:"English",t:"",q:"",o:["","","",""],a:0,i:"",y:"",bn:"",e:"",diff:"easy",v:1}:BY[V.edit];
   if(!x)return '<p class="meta">প্রশ্নটি পাওয়া যায়নি।</p><button class="btn alt" id="adm-cancel">ফিরে যান</button>';
-  const curDiff=x.diff||"easy";
-  let h='<h1>'+(isNew?'নতুন প্রশ্ন':'প্রশ্ন এডিট')+'</h1><div class="panel"><div class="grid2"><div>'+suggFld("বিষয় (Subject)","a_s",x.s,"sugg-s")+'</div><div>'+suggFld("টপিক (Topic)","a_t",x.t,"sugg-t")+'</div></div><div style="margin-top:4px">'+area("প্রশ্ন (Question)","a_q",x.q,2)+'</div><div id="a_dup_warn"></div>';
+  const curDiff=x.diff||"easy",curS=x.s||"English";
+  const curT=x.t||(masterTopics().find(mt=>mt.s===curS)||{}).t||"";
+  const subs=[];masterTopics().forEach(mt=>{if(mt.s&&!subs.includes(mt.s))subs.push(mt.s);});
+  SUBJ_ORDER.forEach(s=>{if(!subs.includes(s))subs.push(s);});if(x.s&&!subs.includes(x.s))subs.unshift(x.s);
+  const subSel='<label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">বিষয় (Subject)</label><select id="a_s" data-notr style="width:100%;margin-top:4px">'+subs.map(s=>'<option value="'+esc(s)+'"'+(s===curS?' selected':'')+'>'+esc(s)+'</option>').join("")+'</select>';
+  const topSel='<label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">টপিক (Topic)</label><select id="a_t" data-notr style="width:100%;margin-top:4px">'+admTopicOpts(curS,curT)+'</select><input type="text" id="a_t_custom" placeholder="নতুন টপিকের নাম লিখুন…" style="display:none;margin-top:6px">';
+  let h='<h1>'+(isNew?'নতুন প্রশ্ন':'প্রশ্ন এডিট')+'</h1><div class="panel"><div class="grid2"><div>'+subSel+'</div><div>'+topSel+'</div></div><div style="margin-top:4px">'+area("প্রশ্ন (Question)","a_q",x.q,2)+'</div><div id="a_dup_warn"></div>';
   h+='<div class="grid2" style="margin-top:4px"><div>'+suggFld("সোর্স ও সাল (যেমন: DU 19-20)","a_src",srcStr(x),"sugg-i")+'</div><div><label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">কঠিনতার স্তর</label><select id="a_diff" style="width:100%;margin-top:4px"><option value="easy"'+(curDiff==="easy"?' selected':'')+'>🟢 সহজ (Easy)</option><option value="medium"'+(curDiff==="medium"?' selected':'')+'>🟡 মাঝারি (Medium)</option><option value="hard"'+(curDiff==="hard"?' selected':'')+'>🔴 কঠিন (Hard)</option></select></div></div>';
   h+=optEditGrid("a",x.o,x.a)+area("সম্পূর্ণ ব্যাখ্যা ও উদাহরণ (Topic, Meaning, Explanation, Examples, Rules)","a_exp",composeExplText(x),8)+'<div class="row" style="margin-top:10px"><label>উত্তর যাচাই হয়েছে</label><input type="checkbox" id="a_v"'+(x.v?'':' checked')+'></div><button class="btn" id="adm-save">সেভ করুন</button><button class="btn alt" id="adm-cancel">বাতিল</button>';
   if(!isNew)h+='<button class="btn alt" data-act="del" data-qid="'+x.id+'" style="color:var(--bad)">মুছে ফেলুন</button>';
@@ -4238,6 +4271,25 @@ app.addEventListener("change",e=>{
   }
   if(t.id==="r_s"){const rt=document.getElementById("r_t");if(rt){rt.innerHTML=reqTopicOpts(t.value,"");syncReqExpTopic(t.value,rt.value);}return;}
   if(t.id==="r_t"){syncReqExpTopic(gv("r_s"),t.value);return;}
+  if(t.id==="a_s"){
+    const at=document.getElementById("a_t");
+    if(at){
+      at.innerHTML=admTopicOpts(t.value,"");
+      const cinp=document.getElementById("a_t_custom");if(cinp){cinp.style.display="none";cinp.value="";}
+      syncAdminExpTopic(t.value,at.value);
+    }
+    return;
+  }
+  if(t.id==="a_t"){
+    const cinp=document.getElementById("a_t_custom");
+    if(t.value==="__new__"){
+      if(cinp){cinp.style.display="block";cinp.focus();if(cinp.value)syncAdminExpTopic(gv("a_s"),cinp.value);}
+    }else{
+      if(cinp){cinp.style.display="none";cinp.value="";}
+      syncAdminExpTopic(gv("a_s"),t.value);
+    }
+    return;
+  }
   if(t.dataset.imppfx!==undefined||(t.id&&/^(a_|r_|rr_|tl_|mt_|imp|em|pw|exname|lname|home-q|adm-all-q|usr-q|ulog-q)/.test(t.id)))return;
   if(t.dataset.usrtopic!==undefined){V.usrTopic=t.value;return render();}
   if(t.dataset.admsort){V.adm.sort=t.value;return render();}
@@ -4268,6 +4320,7 @@ app.addEventListener("input",e=>{
   const t=e.target;
   if(t.id==="exname"||t.id==="lname")V.draft[t.id]=t.value;
   else if(t.id==="em")V.authEmail=t.value;
+  else if(t.id==="a_t_custom"){syncAdminExpTopic(gv("a_s"),t.value);}
   else if(t.id==="home-q"){V.homeQ=t.value;clearTimeout(t._srchT);t._srchT=setTimeout(()=>{renderHomeSearch();},200);}
   else if(t.id==="adm-all-q"){V.admAllQ=t.value;clearTimeout(t._srchT);t._srchT=setTimeout(()=>{renderAdmSearch();},200);}
   else if(t.id==="usr-q"){V.usrQ=t.value;renderUserList();}
