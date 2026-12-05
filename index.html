@@ -2392,13 +2392,13 @@ function updateExplTopicLine(rawExp,sVal,tVal){
 }
 function impTopicSelectHtml(x){
   const curS=x.json.s||"",curT=x.json.t||"",mList=masterTopics().filter(mt=>mt.s===curS);
-  let h='<select class="tag-diff" data-act="imp-qtop" data-i="'+x.i+'" data-notr style="font-weight:600;padding:2px 8px;border-radius:8px;max-width:260px">';
-  if(x.unmapped){
-    h+='<option value="'+esc(curT)+'" selected>★ নতুন টপিক: '+esc(tlabel(curT))+'</option>';
+  let h='<select class="tag-diff" data-act="imp-qtop" data-i="'+x.i+'" data-notr style="font-weight:600;padding:2px 8px;border-radius:8px;max-width:240px">';
+  if(x.unmapped&&curT){
+    h+='<option value="'+esc(curT)+'" selected>'+esc(tlabel(curT))+'</option>';
   }
   mList.forEach(mt=>{
     const isSel=(mt.t===curT);
-    h+='<option value="'+esc(mt.t)+'"'+(isSel?' selected':'')+'>'+esc(tlabel(mt.t))+'</option>';
+    h+='<option value="'+esc(mt.t)+'"'+(isSel&&!x.unmapped?' selected':'')+'>'+esc(tlabel(mt.t))+'</option>';
   });
   h+='</select>';
   return h;
@@ -2426,9 +2426,8 @@ function impView(){
   shown.slice(0,100).forEach(x=>{
     const k=x.i,tag={new:"নতুন",changed:"বদলাবে",same:"অপরিবর্তিত",locked:"তালা লাগানো (বদলাবে না)",dup:"সম্ভাব্য ডুপ্লিকেট (বাদ)"}[x.status];
     const subRes=x.json.s||"",pfxShown=x.id||(idPrefix(subRes)?idPrefix(subRes)+"…":(V.imp.customPfx[subRes]?V.imp.customPfx[subRes]+"…":"অক্ষর দিন"));
-    const sameCnt=items.filter(it=>it.origS===x.origS&&it.origT===x.origT).length;
     const cardBorder=x.unmapped?'border:1.5px solid var(--warn);background:var(--warnbg)':(x.status==="changed"?'border-color:var(--accent)':'');
-    h+='<div class="card" style="'+cardBorder+'"><div class="tags"><span>'+tag+'</span><span data-impid="'+k+'" data-notr>'+esc(pfxShown)+'</span><span data-notr>'+esc(subRes)+'</span>'+impTopicSelectHtml(x)+(x.unmapped?'<span class="warn-badge">★ নতুন টপিক</span>':'')+(x.unmapped&&sameCnt>1?'<button type="button" class="btn alt sm" data-act="imp-top-all" data-i="'+k+'" style="padding:1px 7px;font-size:11px" title="এই টপিকের বাকি সবগুলো প্রশ্নেও এই ড্রপডাউনের টপিকটি বসান">একই টপিকের সব বদলান ('+bn(sameCnt)+')</button>':'')+'</div><p class="q" style="font-size:16px;margin:4px 0 6px">'+esc(x.json.q||"")+'</p>';
+    h+='<div class="card" style="'+cardBorder+'"><div class="tags"><span>'+tag+'</span><span data-impid="'+k+'" data-notr>'+esc(pfxShown)+'</span><span data-notr>'+esc(subRes)+'</span>'+impTopicSelectHtml(x)+(x.unmapped?'<span class="warn-badge">★ নতুন টপিক</span>':'')+'</div><p class="q" style="font-size:16px;margin:4px 0 6px">'+esc(x.json.q||"")+'</p>';
     if(x.status==="new")h+='<div class="row"><label><input type="radio" name="impnew_'+k+'" data-impnew="1" data-i="'+k+'" value="take"'+(!x.skipNew?' checked':'')+'> নিন</label><label style="margin-left:12px"><input type="radio" name="impnew_'+k+'" data-impnew="1" data-i="'+k+'" value="skip"'+(x.skipNew?' checked':'')+'> বাতিল</label></div>';
     if(x.status==="same")h+='<div class="row"><label><input type="radio" name="impsame_'+k+'" data-impsame="1" data-i="'+k+'" value="keep"'+(x.choiceSame!=="take"?' checked':'')+'> রাখুন</label><label style="margin-left:12px"><input type="radio" name="impsame_'+k+'" data-impsame="1" data-i="'+k+'" value="take"'+(x.choiceSame==="take"?' checked':'')+'> নিন</label></div>';
     if(x.status==="dup")h+='<div class="meta">এর লেখা ও অপশন প্রায় একই: <span data-notr>'+esc(x.dupId||"")+'</span>। আপনার সিদ্ধান্তে বাদ থাকবে।</div>';
@@ -4069,25 +4068,7 @@ app.addEventListener("click",e=>{
     if(V.imp&&V.imp.items){V.imp.items.forEach(x=>{if(x.status==="new")x.skipNew=sk;});}
     const y=app.scrollTop;render();app.scrollTop=y;return;
   }
-  if(act==="imp-top-all"){
-    const idx=+t.dataset.i,src=V.imp&&V.imp.items[idx];
-    if(src){
-      const tgtS=src.origS,tgtT=src.origT,newT=src.json.t,isMaster=!src.unmapped;
-      V.imp.items.forEach(x=>{
-        if(x.origS===tgtS&&x.origT===tgtT){
-          x.json.t=newT;x.unmapped=!isMaster;
-          x.json.explText=updateExplTopicLine(x.json.explText,x.json.s,newT);
-          if(x.status==="changed"){
-            let dt=(x.diffs||[]).find(d=>d.f==="t");
-            if(x.cur&&x.cur.t!==newT){if(!dt){x.diffs.push({f:"t",old:x.cur.t,nw:newT,choice:"take"});}else{dt.nw=newT;dt.choice="take";}}
-            else if(dt){x.diffs=x.diffs.filter(d=>d.f!=="t");}
-            let de=(x.diffs||[]).find(d=>d.f==="explText");if(de)de.nw=x.json.explText;
-          }
-        }
-      });
-    }
-    const y=app.scrollTop;render();app.scrollTop=y;return;
-  }
+  
   if(act==="lock")return admLock(t.dataset.qid);
   if(act==="hist-open")return navPush(()=>{V.admHist=true;V.histState=freshHist();});
   if(act==="hist-back"){if(V.histState.conflict){V.histState.conflict=null;return render();}if(V.histState.folder){V.histState.folder=null;return render();}return stepBack();}
