@@ -1441,7 +1441,7 @@ function composeExplText(q){
   });
   if(q.rule){
     lines.push((isEng?"Note: ":"নোট: ")+q.rule.t);
-    if(q.rule.ex)lines.push((isEng?"Ex: ":"উদাহরণ: ")+q.rule.ex.q+(q.rule.ex.bn?"\r\n("+q.rule.ex.bn+")":""));
+    if(q.rule.ex)lines.push((isEng?"Ex: ":"উদাহরণ: ")+q.rule.ex.q+(q.rule.ex.a?" → "+q.rule.ex.a:"")+(q.rule.ex.src?" ["+q.rule.ex.src+"]":"")+(q.rule.ex.bn?"\r\n("+q.rule.ex.bn+")":""));
   }
   return lines.join("\r\n");
 }
