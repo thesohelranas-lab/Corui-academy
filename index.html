@@ -1436,36 +1436,31 @@ function parseExplText(raw,qObj){
   return {explText:raw,bn:mBn?mBn[1].trim():"",e:mExp?mExp[1].trim():"",ex:qObj?qObj.ex||[]:[],rule:qObj?qObj.rule||null:null};
 }
 const expl=q=>'<div class="exp">'+esc(composeExplText(q))+'</div>';
+function rwBadge(qid,isAdminView){
+  let targetSt=null;
+  if(!isAdminView&&S&&S.st){
+    targetSt=S.st;
+  }else if(isAdminView&&V.usrSel){
+    const uObj=(V.usrList||[]).find(x=>x.uid===V.usrSel);
+    if(uObj){
+      const uSt=stOf(uObj);
+      targetSt=uSt?uSt.st:null;
+    }
+  }
+  if(!targetSt)return "";
+  const stArr=targetSt[qid],rCnt=stArr?stArr[0]:0,wCnt=stArr?stArr[1]:0;
+  if(!rCnt&&!wCnt)return "";
+  const titleTxt=isAdminView?"ছাত্রের সঠিক ও ভুলের আজীবন হিসাব":"আপনার সঠিক ও ভুলের আজীবন হিসাব";
+  return '<span style="background:var(--bg);color:var(--ink);font-weight:700;border:1px solid var(--line);border-radius:999px;padding:1px 7px" title="'+titleTxt+'">R'+bn(rCnt)+'-w'+bn(wCnt)+'</span>';
+}
 function card(q,sel,extraTags,isAdminView,forceExp){
   if(!q)return '';
   const L=optL();
   const showExp = (forceExp !== undefined) ? forceExp : (V.showAllExp || (V.rev && V.rev[q.id]));
-  
-  let rwTag = "";
-  let targetSt = null;
-  if(!isAdminView && S && S.st){
-    targetSt = S.st;
-  }else if(isAdminView && V.usrSel){
-    const uObj = (V.usrList||[]).find(x=>x.uid===V.usrSel);
-    if(uObj){
-      const uSt = stOf(uObj);
-      targetSt = uSt ? uSt.st : null;
-    }
-  }
-
-  if(targetSt){
-    const stArr = targetSt[q.id];
-    const rCnt = stArr ? stArr[0] : 0;
-    const wCnt = stArr ? stArr[1] : 0;
-    if(rCnt > 0 || wCnt > 0){
-      const titleTxt = isAdminView ? "ছাত্রের সঠিক ও ভুলের আজীবন হিসাব" : "আপনার সঠিক ও ভুলের আজীবন হিসাব";
-      rwTag = '<span style="background:var(--bg);color:var(--ink);font-weight:700;border:1px solid var(--line);border-radius:999px;padding:1px 7px" title="'+titleTxt+'">R'+bn(rCnt)+'-w'+bn(wCnt)+'</span>';
-    }
-  }
-
+  const rwTag = rwBadge(q.id,isAdminView);
   const srcBadge = q.i ? '<span data-notr>['+esc(q.i)+(q.y?' '+esc(q.y):'')+']</span>' : '';
   const unvBadge = (ADMIN && q.v) ? '<span>উত্তর যাচাই হয়নি</span>' : '';
-  let h='<div class="card"><div class="tags">'+(q.id?'<span data-notr>ID: '+esc(q.id)+'</span>':'')+srcBadge+unvBadge+cardDiffControl(q,isAdminView)+rwTag+(isAdminView?'':'<button class="star" data-fav="'+q.id+'" aria-label="পছন্দের তালিকায় রাখুন">'+(S.fav[q.id]?'★':'☆')+'</button>')+'</div><p class="q">'+esc(q.q)+'</p>';
+  let h='<div class="card"><div class="tags">'+(q.id?'<span data-notr>ID: '+esc(q.id)+'</span>':'')+srcBadge+unvBadge+cardDiffControl(q,isAdminView)+rwTag+(extraTags||'')+(isAdminView?'':'<button class="star" data-fav="'+q.id+'" aria-label="পছন্দের তালিকায় রাখুন">'+(S.fav[q.id]?'★':'☆')+'</button>')+'</div><p class="q">'+esc(q.q)+'</p>';
   q.o.forEach((t,k)=>{let c="opt",m="";if(k===q.a){c+=(sel===undefined?" skipok":" ok");m="✔️";}else if(k===sel){c+=" bad";m="❌";}h+='<div class="'+c+'"><b>'+L[k]+'</b><span>'+esc(t)+'</span><i>'+m+'</i></div>';});
   if(showExp)h+=expl(q);
   h+='<div class="btn-row">';
@@ -1567,7 +1562,7 @@ function renderHomeSearch(){
   }else h+='<div class="meta">কোনো প্রশ্ন পাওয়া যায়নি।</div>';
   list.slice(0,50).forEach(q=>{
     const showA=!!V.homeShowAns[q.id];
-    h+='<div class="card" style="margin-bottom:8px"><div class="tags"><span data-notr>ID: '+esc(q.id)+'</span>'+(q.i?'<span data-notr>['+esc(q.i)+(q.y?' '+esc(q.y):'')+']</span>':'')+cardDiffControl(q,false)+'<button class="star" data-fav="'+q.id+'" aria-label="পছন্দের">'+(S.fav[q.id]?'★':'☆')+'</button></div><p class="q" style="font-size:16px;margin-bottom:8px">'+esc(q.q)+'</p>';
+    h+='<div class="card" style="margin-bottom:8px"><div class="tags"><span data-notr>ID: '+esc(q.id)+'</span>'+(q.i?'<span data-notr>['+esc(q.i)+(q.y?' '+esc(q.y):'')+']</span>':'')+cardDiffControl(q,false)+rwBadge(q.id,false)+'<button class="star" data-fav="'+q.id+'" aria-label="পছন্দের">'+(S.fav[q.id]?'★':'☆')+'</button></div><p class="q" style="font-size:16px;margin-bottom:8px">'+esc(q.q)+'</p>';
     q.o.forEach((o,k)=>{h+='<div class="'+((showA&&k===q.a)?"opt ok":"opt")+'" style="min-height:40px;padding:6px 10px"><b>'+L[k]+'</b><span>'+esc(o)+'</span><i>'+(showA&&k===q.a?'✔️':'')+'</i></div>';});
     if(showA)h+=expl(q);
     h+='<div class="btn-row"><button class="btn alt sm" data-act="htogans" data-qid="'+q.id+'">'+(showA?'উত্তর লুকান':'উত্তর দেখুন')+'</button>';
@@ -1872,7 +1867,7 @@ function renderWrongListUI(wr,exams,isAdminUser){
 
   visibleWr.forEach(q=>{
     const inf=latestAnswerInfo(exams,q.id,fbWrongMap),last=inf.ans,chk=!!(V.uWrongSel&&V.uWrongSel[q.id]),showExp=V.showAllExp||!!(V.rev&&V.rev[q.id]);
-   h+='<div class="card"'+(isAdminUser&&chk?' style="border-color:var(--accent);background:rgba(47,91,234,.08)"':'')+'><div class="tags">'+(isAdminUser?'<input type="checkbox" data-act="uwrong-tog" data-qid="'+q.id+'"'+(chk?' checked':'')+' style="margin-right:2px" aria-label="স্লাইডের জন্য বাছুন">':'')+'<span data-notr>ID: '+esc(q.id)+'</span>'+(isAdminUser?'<span data-notr>'+esc(q.s)+' – '+esc(tlabel(q.t))+'</span>':'')+srcTag(q)+(isAdminUser&&q.v?'<span>উত্তর যাচাই হয়নি</span>':'')+cardDiffControl(q,isAdminUser)+(isAdminUser?'':'<button class="star" data-fav="'+q.id+'" aria-label="পছন্দ">'+(S.fav[q.id]?'★':'☆')+'</button>')+'</div><p class="q" style="font-size:16px;margin-bottom:6px">'+esc(q.q)+'</p>';
+   h+='<div class="card"'+(isAdminUser&&chk?' style="border-color:var(--accent);background:rgba(47,91,234,.08)"':'')+'><div class="tags">'+(isAdminUser?'<input type="checkbox" data-act="uwrong-tog" data-qid="'+q.id+'"'+(chk?' checked':'')+' style="margin-right:2px" aria-label="স্লাইডের জন্য বাছুন">':'')+'<span data-notr>ID: '+esc(q.id)+'</span>'+(isAdminUser?'<span data-notr>'+esc(q.s)+' – '+esc(tlabel(q.t))+'</span>':'')+srcTag(q)+(isAdminUser&&q.v?'<span>উত্তর যাচাই হয়নি</span>':'')+cardDiffControl(q,isAdminUser)+rwBadge(q.id,isAdminUser)+(isAdminUser?'':'<button class="star" data-fav="'+q.id+'" aria-label="পছন্দ">'+(S.fav[q.id]?'★':'☆')+'</button>')+'</div><p class="q" style="font-size:16px;margin-bottom:6px">'+esc(q.q)+'</p>';
     q.o.forEach((o,i)=>{h+='<div class="'+(i===q.a?"opt ok":(i===last?"opt bad":"opt"))+'"><b>'+L[i]+'</b><span>'+esc(o)+'</span><i>'+(i===q.a?'সঠিক উত্তর':(i===last?(isAdminUser?'ছাত্রের উত্তর':'আপনার উত্তর'):''))+'</i></div>';});
     if(showExp)h+=expl(q);
     h+='<div class="btn-row"><button class="btn alt sm" data-act="revq" data-qid="'+q.id+'">'+(showExp?'ব্যাখ্যা লুকান':'ব্যাখ্যা দেখুন')+'</button>';
