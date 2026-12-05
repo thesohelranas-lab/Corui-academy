@@ -1405,6 +1405,7 @@ function formatSavedExplText(raw,q){
   const rawLines=String(raw||"").replace(/\r\n?/g,"\n").split("\n"),out=[];
   for(let i=0;i<rawLines.length;i++){
     let ln=rawLines[i];
+    if(i===0&&q&&q.t&&/^(?:Question-|Q\s*[-:]|প্রশ্ন\s*:)\s*\([^\r\n]*\)/i.test(ln.trim()))ln=(isEng?"Q: (":"প্রশ্ন: (")+tlabel(q.t)+")";
     if(/^(?:Meaning|Bangla Meaning|অর্থ)\s*:\s*$/i.test(ln.trim()))continue;
     if(!isEng){
       ln=ln.replace(/^Q\s*:/i,"প্রশ্ন:")
@@ -2044,11 +2045,25 @@ function myReqsView(){
   });
   return h;
 }
+function reqTopicOpts(sVal,curT){
+  const list=[];masterTopics().forEach(mt=>{if(mt.s===sVal&&!list.includes(mt.t))list.push(mt.t);});
+  if(curT&&!list.includes(curT))list.unshift(curT);
+  return list.map(t=>'<option value="'+esc(t)+'"'+(t===curT?' selected':'')+'>'+esc(tlabel(t))+'</option>').join("");
+}
+function syncReqExpTopic(sVal,tVal){
+  const expEl=document.getElementById("r_exp");if(!expEl||!tVal)return;
+  const hdr=(isEnglishSubj(sVal)?"Q: (":"প্রশ্ন: (")+tlabel(tVal)+")";
+  const lines=expEl.value.replace(/\r\n?/g,"\n").split("\n");
+  if(lines.length&&/^(?:Question-|Q\s*[-:]|প্রশ্ন\s*:)\s*\([^\r\n]*\)/i.test(lines[0].trim())){lines[0]=hdr;expEl.value=lines.join("\n");}
+}
 function reqEditForm(){
   const q=BY[V.reqId];if(!q)return '<p class="meta">প্রশ্নটি পাওয়া যায়নি।</p><button class="btn alt" id="req-cancel">ফিরে যান</button>';
-  const srcMerged=(q.i||"")+(q.y?" "+q.y:""),rDiff=q.diff||"easy";
+  const srcMerged=(q.i||"")+(q.y?" "+q.y:""),rDiff=q.diff||"easy",subs=[];
+  masterTopics().forEach(mt=>{if(mt.s&&!subs.includes(mt.s))subs.push(mt.s);});if(q.s&&!subs.includes(q.s))subs.unshift(q.s);
+  const subSel='<label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">বিষয় (Subject)</label><select id="r_s" data-notr style="width:100%;margin-top:4px">'+subs.map(s=>'<option value="'+esc(s)+'"'+(s===q.s?' selected':'')+'>'+esc(s)+'</option>').join("")+'</select>';
+  const topSel='<label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">টপিক (Topic)</label><select id="r_t" data-notr style="width:100%;margin-top:4px">'+reqTopicOpts(q.s,q.t)+'</select>';
   return '<h1>সংশোধন প্রস্তাব</h1><p class="meta">প্রশ্ন, অপশন, প্রতিষ্ঠান বা ব্যাখ্যায় ভুল থাকলে ঠিক করে অ্যাডমিনের কাছে পাঠান।</p><div class="panel">'+
-    '<div class="grid2"><div>'+fld("বিষয় (Subject)","r_s",q.s)+'</div><div>'+fld("টপিক (Topic)","r_t",q.t)+'</div></div><div style="margin-top:4px">'+area("প্রশ্ন (Question)","r_q",q.q,2)+'</div>'+
+    '<div class="grid2"><div>'+subSel+'</div><div>'+topSel+'</div></div><div style="margin-top:4px">'+area("প্রশ্ন (Question)","r_q",q.q,2)+'</div>'+
     '<div class="grid2" style="margin-top:4px"><div>'+fld("সোর্স ও সাল (যেমন: DU 19-20)","r_src",srcMerged)+'</div><div><label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">কঠিনতার স্তর</label><select id="r_diff" style="width:100%;margin-top:4px"><option value="easy"'+(rDiff==="easy"?' selected':'')+'>🟢 সহজ (Easy)</option><option value="medium"'+(rDiff==="medium"?' selected':'')+'>🟡 মাঝারি (Medium)</option><option value="hard"'+(rDiff==="hard"?' selected':'')+'>🔴 কঠিন (Hard)</option></select></div></div>'+
     optEditGrid("r",q.o,q.a)+area("সম্পূর্ণ ব্যাখ্যা ও উদাহরণ (Topic, Meaning, Examples, Rules)","r_exp",composeExplText(q),7)+
     '<div class="row" style="margin-top:6px"><label>উত্তর যাচাই হয়েছে (আমি মিলিয়ে দেখেছি)</label><input type="checkbox" id="r_ver"></div>'+area("আপনার মন্তব্য (ঐচ্ছিক)","r_note","",2)+
@@ -2060,8 +2075,17 @@ function submitEditReq(){
   if(!nq){alert(S.lang==="bn"?"প্রশ্ন ফাঁকা রাখা যাবে না।":"Question cannot be empty.");return;}
   if(po.err){alert(po.err);return;}
   const btn=document.getElementById("req-submit");if(btn)btn.disabled=true;
-  const rawExp=gv("r_exp"),pExt=parseExplText(rawExp,q),sp=splitSrc(gv("r_src"));
-  const proposed={q:nq,o:po.opts,a:ansIdx,s:gv("r_s")||q.s,t:gv("r_t")||q.t,i:sp.i,y:sp.y,bn:pExt.bn,e:pExt.e,ex:pExt.ex,rule:pExt.rule,explText:rawExp,diff:gv("r_diff")||q.diff||"easy",verified:!!(document.getElementById("r_ver")||{}).checked};
+  let finalS=gv("r_s")||q.s,finalT=gv("r_t")||q.t,rawExp=gv("r_exp");
+  if(finalT===q.t){
+    const mQ=rawExp.match(/^(?:Question-|Q\s*[-:]|প্রশ্ন\s*:)\s*\(([^)\r\n]+)\)/i);
+    if(mQ){const typ=normKey(mQ[1]),hit=masterTopics().find(mt=>mt.s===finalS&&(normKey(mt.t)===typ||normKey(tlabel(mt.t))===typ));if(hit)finalT=hit.t;}
+  }
+  if(finalT!==q.t){
+    const lines=rawExp.replace(/\r\n?/g,"\n").split("\n"),hdr=(isEnglishSubj(finalS)?"Q: (":"প্রশ্ন: (")+tlabel(finalT)+")";
+    if(lines.length&&/^(?:Question-|Q\s*[-:]|প্রশ্ন\s*:)\s*\([^\r\n]*\)/i.test(lines[0].trim())){lines[0]=hdr;rawExp=lines.join("\r\n");}
+  }
+  const pExt=parseExplText(rawExp,q),sp=splitSrc(gv("r_src"));
+  const proposed={q:nq,o:po.opts,a:ansIdx,s:finalS,t:finalT,i:sp.i,y:sp.y,bn:pExt.bn,e:pExt.e,ex:pExt.ex,rule:pExt.rule,explText:rawExp,diff:gv("r_diff")||q.diff||"easy",verified:!!(document.getElementById("r_ver")||{}).checked};
   DB.collection("editRequests").add({qid:q.id,uid:UID,email:((firebase.auth().currentUser)||{}).email||"",status:"pending",createdAt:Date.now(),note:gv("r_note"),topic:(gv("r_s")||q.s)+" – "+(gv("r_t")||q.t),original:{s:q.s,t:q.t,q:q.q,o:q.o,a:q.a,i:q.i||"",y:q.y||"",bn:q.bn||"",e:q.e||"",diff:q.diff||"easy",explText:composeExplText(q)},proposed})
     .then(()=>{alert(S.lang==="bn"?"সংশোধন প্রস্তাব অ্যাডমিনের কাছে পাঠানো হয়েছে।":"Edit request sent to admin.");stepBack();})
     .catch(err=>{if(btn)btn.disabled=false;alert((S.lang==="en"?"Failed to send: ":"পাঠানো যায়নি: ")+err.message);});
@@ -2357,55 +2381,120 @@ function admImportText(){
 function resolvedItemSubj(x){if(x.unmapped&&V.imp&&V.imp.topicMap){const m=V.imp.topicMap[x.origKey];if(m&&m!=="__new__")return m.split("||")[0];}return x.json.s||"";}
 function activeUnknownSubs(){const need=[];if(!V.imp)return need;V.imp.items.forEach(x=>{if(x.status==="new"&&!x.skipNew&&!x.json.id){const s=resolvedItemSubj(x);if(s&&!idPrefix(s)&&!need.includes(s))need.push(s);}});return need;}
 function activeUnmappedTopics(){const seen={},out=[];if(!V.imp)return out;V.imp.items.forEach(x=>{if(x.unmapped&&((x.status==="new"&&!x.skipNew)||x.status==="changed")&&!seen[x.origKey]){seen[x.origKey]=1;out.push({key:x.origKey,s:x.origS,t:x.origT});}});return out;}
+function updateExplTopicLine(rawExp,sVal,tVal){
+  if(!rawExp)return rawExp;
+  const isEng=isEnglishSubj(sVal),hdr=(isEng?"Q: (":"প্রশ্ন: (")+tlabel(tVal)+")";
+  const lines=String(rawExp).replace(/\r\n?/g,"\n").split("\n");
+  if(lines.length&&/^(?:Question-|Q\s*[-:]|প্রশ্ন\s*:)\s*\([^\r\n]*\)/i.test(lines[0].trim())){
+    lines[0]=hdr;return lines.join("\r\n");
+  }
+  return rawExp;
+}
+function impTopicSelectHtml(x){
+  const curS=x.json.s||"",curT=x.json.t||"",mList=masterTopics().filter(mt=>mt.s===curS);
+  let h='<select class="tag-diff" data-act="imp-qtop" data-i="'+x.i+'" data-notr style="font-weight:600;padding:2px 8px;border-radius:8px;max-width:260px">';
+  if(x.unmapped){
+    h+='<option value="'+esc(curT)+'" selected>★ নতুন টপিক: '+esc(tlabel(curT))+'</option>';
+  }
+  mList.forEach(mt=>{
+    const isSel=(mt.t===curT);
+    h+='<option value="'+esc(mt.t)+'"'+(isSel?' selected':'')+'>'+esc(tlabel(mt.t))+'</option>';
+  });
+  h+='</select>';
+  return h;
+}
 function impView(){
   const items=V.imp.items,f=V.impF||"all",c={new:0,changed:0,same:0,locked:0,dup:0};items.forEach(x=>c[x.status]++);
   const labels=[["all","সব",items.length],["new","নতুন",c.new],["changed","বদলাবে",c.changed],["same","অপরিবর্তিত",c.same],["locked","তালা",c.locked],["dup","ডুপ্লিকেট",c.dup]];
-  let h='<h1>ইমপোর্টের আগে দেখুন</h1>';const unm=activeUnmappedTopics(),mList=masterTopics();
-  if(unm.length){
-    h+='<div class="panel" style="border-color:var(--accent)"><b>মাস্টার তালিকার বাইরের টপিক ('+bn(unm.length)+'টি):</b><div class="meta" style="margin:2px 0 8px">লিস্টের সঠিক টপিক বাছুন অথবা নতুন টপিক হিসেবে লিস্টে যোগ করুন।</div>';
-    unm.forEach(u=>{const curM=(V.imp.topicMap&&V.imp.topicMap[u.key])||"";h+='<div class="row" style="flex-direction:column;align-items:stretch;border-top:1px solid var(--line);padding-top:6px"><label style="color:var(--ink)">JSON-এ পাওয়া: <b data-notr>'+esc(u.s||"(বিষয় নেই)")+' – '+esc(u.t||"(টপিক নেই)")+'</b></label><select data-impmap="'+esc(u.key)+'" data-notr>'+((u.s&&u.t)?'<option value="__new__"'+(curM==="__new__"?' selected':'')+'>+ নতুন টপিক হিসেবে লিস্টে যোগ: '+esc(u.s)+' – '+esc(u.t)+'</option>':'<option value="">-- সঠিক টপিক বাছুন --</option>')+mList.map(mt=>{const mk=mt.s+"||"+mt.t;return '<option value="'+esc(mk)+'"'+(curM===mk?' selected':'')+'>'+esc(mt.s)+' – '+esc(tlabel(mt.t))+'</option>';}).join("")+'</select></div>';});
-    h+='</div>';
-  }
+  let h='<h1>ইমপোর্টের আগে দেখুন</h1>';
   const unk=activeUnknownSubs();
   if(unk.length){
     h+='<div class="dup-warn"><b>নতুন বিষয়ের ID অক্ষর দিন (না দিলে ইমপোর্ট হবে না):</b>';
     unk.forEach(sub=>{const curP=(V.imp.customPfx&&V.imp.customPfx[sub])||"";h+='<div class="row" style="margin:6px 0 2px"><label style="color:var(--ink)">বিষয়: <b data-notr>'+esc(sub)+'</b></label><input type="text" maxlength="4" data-imppfx="'+esc(sub)+'" value="'+esc(curP)+'" placeholder="অক্ষর (যেমন P)" style="width:110px;text-transform:uppercase;margin:0"></div>';});
     h+='</div>';
   }
-  h+='<div class="chips" style="flex-wrap:wrap">'+labels.map(l=>'<button class="chip" data-act="impfilter" data-f="'+l[0]+'" aria-pressed="'+(f===l[0])+'" style="display:flex;flex-direction:column;align-items:center;min-width:72px"><span>'+l[1]+'</span><small>'+bn(l[2])+'</small></button>').join('')+'</div><div class="row"><button class="btn" data-act="impapply">নির্বাচন অনুযায়ী ইমপোর্ট করুন</button><button class="btn alt" data-act="impcancel">বাতিল</button></div>';
-  const shown=items.filter(x=>f==="all"||x.status===f);if(!shown.length)h+='<div class="panel meta">এই ফিল্টারে কোনো প্রশ্ন নেই।</div>';else if(shown.length>100)h+='<div class="meta">প্রথম ১০০টি প্রিভিউ দেখাচ্ছে (ইমপোর্ট করলে নির্বাচিত সব '+bn(shown.length)+'টিই সেভ হবে)।</div>';
+  h+='<div class="chips" style="flex-wrap:wrap">'+labels.map(l=>'<button class="chip" data-act="impfilter" data-f="'+l[0]+'" aria-pressed="'+(f===l[0])+'" style="display:flex;flex-direction:column;align-items:center;min-width:72px"><span>'+l[1]+'</span><small>'+bn(l[2])+'</small></button>').join('')+'</div>';
+  if(f==="changed"){
+    h+='<div class="btn-row" style="margin:0 0 10px"><button type="button" class="btn alt sm" data-act="imp-take-all">✓ সব পরিবর্তন নিন (Take All)</button><button type="button" class="btn alt sm" data-act="imp-keep-all">✕ সব আগের মতো রাখুন (Keep All)</button></div>';
+  }else if(f==="new"){
+    h+='<div class="btn-row" style="margin:0 0 10px"><button type="button" class="btn alt sm" data-act="imp-take-all-new">✓ সব নতুন নিন</button><button type="button" class="btn alt sm" data-act="imp-skip-all-new">✕ সব নতুন বাতিল</button></div>';
+  }
+  h+='<div class="row"><button class="btn" data-act="impapply">নির্বাচন অনুযায়ী ইমপোর্ট করুন</button><button class="btn alt" data-act="impcancel">বাতিল</button></div>';
+  const shown=items.filter(x=>f==="all"||x.status===f);
+  if(!shown.length)h+='<div class="panel meta">এই ফিল্টারে কোনো প্রশ্ন নেই।</div>';
+  else if(shown.length>100)h+='<div class="meta">প্রথম ১০০টি প্রিভিউ দেখাচ্ছে (ইমপোর্ট করলে নির্বাচিত সব '+bn(shown.length)+'টিই সেভ হবে)।</div>';
   shown.slice(0,100).forEach(x=>{
-    const k=x.i,tag={new:"নতুন",changed:"বদলাবে",same:"অপরিবর্তিত",locked:"তালা লাগানো (বদলাবে না)",dup:"সম্ভাব্য ডুপ্লিকেট (বাদ)"}[x.status],subRes=resolvedItemSubj(x),pfxShown=x.id||(idPrefix(subRes)?idPrefix(subRes)+"…":(V.imp.customPfx[subRes]?V.imp.customPfx[subRes]+"…":"অক্ষর দিন"));
-    h+='<div class="card"><div class="tags"><span>'+tag+'</span><span data-impid="'+k+'" data-notr>'+esc(pfxShown)+'</span><span data-notr>'+esc(subRes)+' – '+esc((x.unmapped&&V.imp.topicMap[x.origKey]&&V.imp.topicMap[x.origKey]!=="__new__")?V.imp.topicMap[x.origKey].split("||")[1]:x.json.t)+'</span></div><p class="q" style="font-size:16px">'+esc(x.json.q||"")+'</p>';
+    const k=x.i,tag={new:"নতুন",changed:"বদলাবে",same:"অপরিবর্তিত",locked:"তালা লাগানো (বদলাবে না)",dup:"সম্ভাব্য ডুপ্লিকেট (বাদ)"}[x.status];
+    const subRes=x.json.s||"",pfxShown=x.id||(idPrefix(subRes)?idPrefix(subRes)+"…":(V.imp.customPfx[subRes]?V.imp.customPfx[subRes]+"…":"অক্ষর দিন"));
+    const sameCnt=items.filter(it=>it.origS===x.origS&&it.origT===x.origT).length;
+    const cardBorder=x.unmapped?'border:1.5px solid var(--warn);background:var(--warnbg)':(x.status==="changed"?'border-color:var(--accent)':'');
+    h+='<div class="card" style="'+cardBorder+'"><div class="tags"><span>'+tag+'</span><span data-impid="'+k+'" data-notr>'+esc(pfxShown)+'</span><span data-notr>'+esc(subRes)+'</span>'+impTopicSelectHtml(x)+(x.unmapped?'<span class="warn-badge">★ নতুন টপিক</span>':'')+(x.unmapped&&sameCnt>1?'<button type="button" class="btn alt sm" data-act="imp-top-all" data-i="'+k+'" style="padding:1px 7px;font-size:11px" title="এই টপিকের বাকি সবগুলো প্রশ্নেও এই ড্রপডাউনের টপিকটি বসান">একই টপিকের সব বদলান ('+bn(sameCnt)+')</button>':'')+'</div><p class="q" style="font-size:16px;margin:4px 0 6px">'+esc(x.json.q||"")+'</p>';
     if(x.status==="new")h+='<div class="row"><label><input type="radio" name="impnew_'+k+'" data-impnew="1" data-i="'+k+'" value="take"'+(!x.skipNew?' checked':'')+'> নিন</label><label style="margin-left:12px"><input type="radio" name="impnew_'+k+'" data-impnew="1" data-i="'+k+'" value="skip"'+(x.skipNew?' checked':'')+'> বাতিল</label></div>';
     if(x.status==="same")h+='<div class="row"><label><input type="radio" name="impsame_'+k+'" data-impsame="1" data-i="'+k+'" value="keep"'+(x.choiceSame!=="take"?' checked':'')+'> রাখুন</label><label style="margin-left:12px"><input type="radio" name="impsame_'+k+'" data-impsame="1" data-i="'+k+'" value="take"'+(x.choiceSame==="take"?' checked':'')+'> নিন</label></div>';
     if(x.status==="dup")h+='<div class="meta">এর লেখা ও অপশন প্রায় একই: <span data-notr>'+esc(x.dupId||"")+'</span>। আপনার সিদ্ধান্তে বাদ থাকবে।</div>';
     if(x.status==="changed"){
-      h+='<table><tr><th>ঘর</th><th>আগে</th><th>এখন (JSON)</th><th>বাছাই</th></tr>';
-      x.diffs.forEach((d,j)=>{const show=v=>esc(String(typeof v==="object"?JSON.stringify(v):(v==null?"":v)).slice(0,160));h+='<tr><td data-notr>'+esc(d.f)+'</td><td data-notr>'+show(d.old)+'</td><td data-notr>'+show(d.nw)+'</td><td><label><input type="radio" name="imp_'+k+'_'+j+'" data-impf="1" data-i="'+k+'" data-j="'+j+'" value="keep"'+(d.choice==="keep"?' checked':'')+'> রাখুন</label><br><label><input type="radio" name="imp_'+k+'_'+j+'" data-impf="1" data-i="'+k+'" data-j="'+j+'" value="take"'+(d.choice==="take"?' checked':'')+'> নিন</label></td></tr>';});
-      h+='</table>';
+      const nonExpDiffs=(x.diffs||[]).filter(d=>d.f!=="explText"),expDiff=(x.diffs||[]).find(d=>d.f==="explText");
+      if(nonExpDiffs.length){
+        h+='<table><tr><th>ঘর</th><th>আগে</th><th>এখন (JSON)</th><th>বাছাই</th></tr>';
+        nonExpDiffs.forEach(d=>{
+          const realIdx=x.diffs.indexOf(d),show=v=>esc(String(typeof v==="object"?JSON.stringify(v):(v==null?"":v)).slice(0,160));
+          h+='<tr><td data-notr>'+esc(d.f)+'</td><td data-notr>'+show(d.old)+'</td><td data-notr>'+show(d.nw)+'</td><td><label><input type="radio" name="imp_'+k+'_'+realIdx+'" data-impf="1" data-i="'+k+'" data-j="'+realIdx+'" value="keep"'+(d.choice==="keep"?' checked':'')+'> রাখুন</label><br><label><input type="radio" name="imp_'+k+'_'+realIdx+'" data-impf="1" data-i="'+k+'" data-j="'+realIdx+'" value="take"'+(d.choice==="take"?' checked':'')+'> নিন</label></td></tr>';
+        });
+        h+='</table>';
+      }
+      if(expDiff){
+        const expIdx=x.diffs.indexOf(expDiff);
+        h+='<div class="panel df-block" style="margin-top:8px;border-left:3px solid var(--accent)">'+
+          '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px">'+
+            '<b>সম্পূর্ণ ব্যাখ্যা (Explanation)</b>'+
+            '<div style="display:flex;gap:12px;align-items:center">'+
+              '<label><input type="radio" name="imp_'+k+'_'+expIdx+'" data-impf="1" data-i="'+k+'" data-j="'+expIdx+'" value="keep"'+(expDiff.choice==="keep"?' checked':'')+'> আগেরটি রাখুন</label>'+
+              '<label><input type="radio" name="imp_'+k+'_'+expIdx+'" data-impf="1" data-i="'+k+'" data-j="'+expIdx+'" value="take"'+(expDiff.choice==="take"?' checked':'')+'> নতুনটি নিন</label>'+
+            '</div>'+
+          '</div>'+
+          '<div class="df-row old"><span class="df-lbl">আগে (ডেটাবেসে যা আছে):</span><div class="exp" style="margin-top:2px">'+esc(formatSavedExplText(expDiff.old,x.cur)||'(ব্যাখ্যা ছিল না)')+'</div></div>'+
+          '<div class="df-row new" style="margin-top:6px"><span class="df-lbl">এখন (নতুন JSON-এ যা এসেছে):</span><div class="exp" style="margin-top:2px">'+esc(formatSavedExplText(expDiff.nw,x.json))+'</div></div>'+
+        '</div>';
+      }
     }
     h+='</div>';
   });
   return h;
 }
 function impApply(){
-  const unm=activeUnmappedTopics();for(let u=0;u<unm.length;u++)if(!V.imp.topicMap[unm[u].key]){alert("বিষয় ও টপিক ফাঁকা আছে—ড্রপডাউন থেকে সঠিক টপিক নির্বাচন করুন।");return;}
   const unk=activeUnknownSubs();
   for(let i=0;i<unk.length;i++){const sub=unk[i],p=((V.imp.customPfx&&V.imp.customPfx[sub])||"").trim().toUpperCase().replace(/[^A-Z]/g,"");if(!p){alert("নতুন বিষয় '"+sub+"'-এর জন্য ইংরেজি ID অক্ষর লিখুন!");return;}V.imp.customPfx[sub]=p;}
   const out=[],seqs={},newTops=[];
   V.imp.items.forEach(x=>{
-    const mChoice=x.unmapped?V.imp.topicMap[x.origKey]:null;let finalS=x.json.s,finalT=x.json.t;
-    if(mChoice&&mChoice!=="__new__"){const mp=mChoice.split("||");finalS=mp[0];finalT=mp[1];}
-    else if(mChoice==="__new__"&&((x.status==="new"&&!x.skipNew)||x.status==="changed"))newTops.push({s:finalS,t:finalT});
-    if(x.status==="new"){if(x.skipNew)return;const objN=Object.assign({},x.json,{s:finalS,t:finalT});if(!objN.diff)objN.diff="easy";if(!objN.id)objN.id=x.id||newQId(finalS,seqs,V.imp.customPfx);out.push(objN);return;}
-    if(x.status==="same"){if(x.choiceSame==="take")out.push(Object.assign({},x.cur,x.json,{id:x.id,s:finalS,t:finalT}));return;}
+    const finalS=x.json.s,finalT=x.json.t;
+    if(x.unmapped&&((x.status==="new"&&!x.skipNew)||(x.status==="changed"&&x.diffs.some(d=>d.f==="t"&&d.choice==="take")))){
+      if(!newTops.some(nt=>nt.s===finalS&&nt.t===finalT))newTops.push({s:finalS,t:finalT});
+    }
+    if(x.status==="new"){
+      if(x.skipNew)return;
+      const objN=Object.assign({},x.json,{s:finalS,t:finalT});
+      if(!objN.diff)objN.diff="easy";
+      if(!objN.id)objN.id=x.id||newQId(finalS,seqs,V.imp.customPfx);
+      out.push(objN);
+      return;
+    }
+    if(x.status==="same"){
+      if(x.choiceSame==="take")out.push(Object.assign({},x.cur,x.json,{id:x.id,s:finalS,t:finalT}));
+      return;
+    }
     if(x.status!=="changed"||!x.diffs.some(d=>d.choice==="take"))return;
-    const obj=Object.assign({},x.cur);x.diffs.forEach(d=>{obj[d.f]=d.choice==="take"?d.nw:d.old;});obj.id=x.id;obj.s=finalS;obj.t=finalT;out.push(obj);
+    const obj=Object.assign({},x.cur);
+    x.diffs.forEach(d=>{obj[d.f]=d.choice==="take"?d.nw:d.old;});
+    obj.id=x.id;
+    out.push(obj);
   });
   if(!out.length){alert("ইমপোর্টের মতো কিছু নেই");return;}
   if(!confirm(out.length+"টি প্রশ্ন ডেটাবেসে লেখা হবে। চালিয়ে যাবেন?"))return;
-  if(newTops.length&&TOPIC_LIST.length){let chg=false;newTops.forEach(nt=>{if(!TOPIC_LIST.some(it=>it.s===nt.s&&it.t===nt.t)){TOPIC_LIST.push(nt);chg=true;}});if(chg)saveTopicConfig();}
+  if(newTops.length&&TOPIC_LIST.length){
+    let chg=false;
+    newTops.forEach(nt=>{if(!TOPIC_LIST.some(it=>it.s===nt.s&&it.t===nt.t)){TOPIC_LIST.push(nt);chg=true;}});
+    if(chg)saveTopicConfig();
+  }
   V.imp=null;writeAll(out,"JSON ইমপোর্ট",false,true);
 }
 function admLock(id){const x=BY[id];if(x)writeAll([Object.assign({},x,{lock:!x.lock})],!x.lock?"তালা লাগানো":"তালা খোলা",true,false);}
@@ -3970,6 +4059,35 @@ app.addEventListener("click",e=>{
   }
   if(act==="fullbk")return fullBackup();if(act==="fullimp")return fullRestore();
   if(act==="impfilter"){V.impF=t.dataset.f;return render();}if(act==="impapply")return impApply();if(act==="impcancel"){V.imp=null;return render();}
+  if(act==="imp-take-all"||act==="imp-keep-all"){
+    const ch=act==="imp-take-all"?"take":"keep";
+    if(V.imp&&V.imp.items){V.imp.items.forEach(x=>{if(x.status==="changed")(x.diffs||[]).forEach(d=>{d.choice=ch;});});}
+    const y=app.scrollTop;render();app.scrollTop=y;return;
+  }
+  if(act==="imp-take-all-new"||act==="imp-skip-all-new"){
+    const sk=(act==="imp-skip-all-new");
+    if(V.imp&&V.imp.items){V.imp.items.forEach(x=>{if(x.status==="new")x.skipNew=sk;});}
+    const y=app.scrollTop;render();app.scrollTop=y;return;
+  }
+  if(act==="imp-top-all"){
+    const idx=+t.dataset.i,src=V.imp&&V.imp.items[idx];
+    if(src){
+      const tgtS=src.origS,tgtT=src.origT,newT=src.json.t,isMaster=!src.unmapped;
+      V.imp.items.forEach(x=>{
+        if(x.origS===tgtS&&x.origT===tgtT){
+          x.json.t=newT;x.unmapped=!isMaster;
+          x.json.explText=updateExplTopicLine(x.json.explText,x.json.s,newT);
+          if(x.status==="changed"){
+            let dt=(x.diffs||[]).find(d=>d.f==="t");
+            if(x.cur&&x.cur.t!==newT){if(!dt){x.diffs.push({f:"t",old:x.cur.t,nw:newT,choice:"take"});}else{dt.nw=newT;dt.choice="take";}}
+            else if(dt){x.diffs=x.diffs.filter(d=>d.f!=="t");}
+            let de=(x.diffs||[]).find(d=>d.f==="explText");if(de)de.nw=x.json.explText;
+          }
+        }
+      });
+    }
+    const y=app.scrollTop;render();app.scrollTop=y;return;
+  }
   if(act==="lock")return admLock(t.dataset.qid);
   if(act==="hist-open")return navPush(()=>{V.admHist=true;V.histState=freshHist();});
   if(act==="hist-back"){if(V.histState.conflict){V.histState.conflict=null;return render();}if(V.histState.folder){V.histState.folder=null;return render();}return stepBack();}
@@ -4084,7 +4202,22 @@ app.addEventListener("change",e=>{
   }
   if(t.dataset.histq!==undefined){V.histState.q=t.value;return render();}
   if(t.id==="ulog-type"){V.ulog.type=t.value;return renderUsageLogList();}
-  if(t.dataset.impmap!==undefined){if(V.imp){V.imp.topicMap=V.imp.topicMap||{};V.imp.topicMap[t.dataset.impmap]=t.value;}const y=app.scrollTop;render();app.scrollTop=y;return;}
+  if(t.dataset.act==="imp-qtop"){
+    const idx=+t.dataset.i,x=V.imp&&V.imp.items[idx];
+    if(x){
+      const newT=t.value;x.json.t=newT;
+      const isMaster=masterTopics().some(mt=>mt.s===x.json.s&&mt.t===newT);
+      x.unmapped=!isMaster;
+      x.json.explText=updateExplTopicLine(x.json.explText,x.json.s,newT);
+      if(x.status==="changed"){
+        let dt=(x.diffs||[]).find(d=>d.f==="t");
+        if(x.cur&&x.cur.t!==newT){if(!dt){dt={f:"t",old:x.cur.t,nw:newT,choice:"take"};x.diffs.push(dt);}else{dt.nw=newT;dt.choice="take";}}
+        else if(dt){x.diffs=x.diffs.filter(d=>d.f!=="t");}
+        let de=(x.diffs||[]).find(d=>d.f==="explText");if(de)de.nw=x.json.explText;
+      }
+    }
+    const y=app.scrollTop;render();app.scrollTop=y;return;
+  }
   if(t.dataset.impnew!==undefined){V.imp.items[+t.dataset.i].skipNew=(t.value==="skip");const y=app.scrollTop;render();app.scrollTop=y;return;}
   if(t.dataset.impsame!==undefined){V.imp.items[+t.dataset.i].choiceSame=t.value;const y=app.scrollTop;render();app.scrollTop=y;return;}
   if(t.dataset.impf!==undefined){V.imp.items[+t.dataset.i].diffs[+t.dataset.j].choice=t.value;const y=app.scrollTop;render();app.scrollTop=y;return;}
@@ -4122,6 +4255,8 @@ app.addEventListener("change",e=>{
     if(mk)mf[mk]=t.value;
     refreshMTLiveUI();return;
   }
+  if(t.id==="r_s"){const rt=document.getElementById("r_t");if(rt){rt.innerHTML=reqTopicOpts(t.value,"");syncReqExpTopic(t.value,rt.value);}return;}
+  if(t.id==="r_t"){syncReqExpTopic(gv("r_s"),t.value);return;}
   if(t.dataset.imppfx!==undefined||(t.id&&/^(a_|r_|rr_|tl_|mt_|imp|em|pw|exname|lname|home-q|adm-all-q|usr-q|ulog-q)/.test(t.id)))return;
   if(t.dataset.usrtopic!==undefined){V.usrTopic=t.value;return render();}
   if(t.dataset.admsort){V.adm.sort=t.value;return render();}
