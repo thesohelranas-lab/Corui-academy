@@ -156,7 +156,7 @@ const freshV=()=>({
   editReqs:[],pendingCnt:0,mtRestReqs:[],mtRestCnt:0,myMtRestoreReqs:{},myReqs:null,myReqsLoading:false,myReqsErr:"",
   stuNotifEdits:[],stuNotifRestores:[],stuPrevSeenAt:0,
   authEmail:"",mtForm:freshMTForm(),
-  att:freshAtt(),trash:freshTrash(),mtAtt:freshMtAtt(),uatt:freshUserAtt(),mtAttended:{},justDone:{},
+  att:freshAtt(),trash:freshTrash(),mtAtt:freshMtAtt(),uatt:freshUserAtt(),pickStuAtt:{uid:"",items:[],loading:false,loaded:false},mtAttended:{},justDone:{},
   histState:freshHist(),usrSel:null,usrExam:null,usrFilter:"wrong",usrSubj:"",usrTopic:"",usrQ:"",usrList:null,uWrongSel:{},reqId:null,imp:null,impF:"all",
   showAllExp:false,
   ulog:{items:[],lastDoc:null,hasMore:false,loading:false,err:"",q:"",type:"all"}
@@ -901,6 +901,22 @@ function loadUserMTAttempts(uid){
     items.sort((a,b)=>(b.finishedAt||b.at||0)-(a.finishedAt||a.at||0));
     V.uatt.mtItems=items;V.uatt.mtLoaded=true;V.uatt.mtLoading=false;render();
   }).catch(err=>{V.uatt.mtLoading=false;V.uatt.mtLoaded=true;V.uatt.err=err.message;render();});
+}
+function loadPickStudentAllAttempts(uid){
+  if(!uid||!DB)return;
+  if(V.pickStuAtt&&V.pickStuAtt.uid===uid&&(V.pickStuAtt.loading||V.pickStuAtt.loaded))return;
+  V.pickStuAtt={uid,items:[],loading:true,loaded:false};
+  DB.collection("users").doc(uid).collection("attempts").get().then(snap=>{
+    if(!V.pickStuAtt||V.pickStuAtt.uid!==uid)return;
+    const items=[];
+    snap.forEach(doc=>{const d=doc.data();if(d&&!d.deletedAt&&!d.mtTrashedAt)items.push(d);});
+    V.pickStuAtt={uid,items,loading:false,loaded:true};
+    const lst=document.getElementById("mt-pick-list");
+    if(lst){lst.innerHTML=admMTPickListHtml();trDom(lst);}
+    else if(V.admPickKey)render();
+  }).catch(()=>{
+    if(V.pickStuAtt&&V.pickStuAtt.uid===uid){V.pickStuAtt.loading=false;V.pickStuAtt.loaded=true;}
+  });
 }
 function loadUserTrash(uid){
   if(!uid||!DB||V.uatt.trashLoading)return;
@@ -2753,6 +2769,25 @@ function admMTPickListHtml(){
   const selUid=V.mtForm.pickStudent||"";
   const selUser=selUid?(V.usrList||[]).find(x=>x.uid===selUid):null;
   const selSt=selUser?stOf(selUser):null;
+  const pickReady=!!(selUid&&V.pickStuAtt&&V.pickStuAtt.uid===selUid&&V.pickStuAtt.loaded);
+  const pickLoading=!!(selUid&&V.pickStuAtt&&V.pickStuAtt.uid===selUid&&V.pickStuAtt.loading);
+  const stuPracMap={},stuMtCntMap={};
+  if(pickReady){
+    (V.pickStuAtt.items||[]).forEach(exObj=>{
+      if(!exObj||exObj.deletedAt||exObj.mtTrashedAt)return;
+      const ansMap=exObj.a||{};
+      if(exObj.mtId){
+        Object.keys(ansMap).forEach(qid=>{stuMtCntMap[qid]=(stuMtCntMap[qid]||0)+1;});
+      }else{
+        Object.keys(ansMap).forEach(qid=>{
+          const m=stuPracMap[qid]=stuPracMap[qid]||{cnt:0,lastTime:0,lastAns:undefined};
+          m.cnt++;
+          const tTime=(exObj.ansAt&&exObj.ansAt[qid])||exObj.finishedAt||exObj.at||0;
+          if(tTime>=m.lastTime){m.lastTime=tTime;m.lastAns=ansMap[qid];}
+        });
+      }
+    });
+  }
 
   list.forEach(q=>{
     const checked=!!(V.mtForm.picked&&V.mtForm.picked[q.id]),used=isLockedByOtherMT(q,V.mtForm.editMtId),hasAns=(typeof q.a==="number"&&q.a>=0&&q.a<q.o.length),showExp=!!(V.pickRev&&V.pickRev[q.id]);
@@ -2772,47 +2807,31 @@ function admMTPickListHtml(){
       mtUsageTag='<span style="background:var(--warnbg);color:var(--warn);font-weight:700;border:1px solid var(--warn);border-radius:999px;padding:1px 7px" title="অ্যাকাডেমির মডেল টেস্টে মোট ব্যবহার">🏆 MT: '+bn(uList.length)+' ('+esc(shortTitle)+')</span>';
     }
 
-    // ৩. শুধুমাত্র নির্বাচিত ছাত্রের নিজস্ব সেলফ-প্র্যাকটিস ট্র্যাক (মডেল টেস্ট ১০০% বাদ দিয়ে)
+    // ৩. শুধুমাত্র নির্বাচিত ছাত্রের নিজস্ব সেলফ-প্র্যাকটিস ট্র্যাক (শুরু থেকে সব পরীক্ষা, মডেল টেস্ট বাদে)
     let stuUsageTag="";
     if(selUid && selSt){
-      let lastPracTime = 0, lastAns = undefined, pracCount = 0;
-      // শুধুমাত্র সাধারণ সেলফ-প্র্যাকটিস (হোম/পছন্দ/ভুল) থেকে পরীক্ষাগুলো নেওয়া হচ্ছে
-      const regList = (V.uatt && V.uatt.uid===selUid ? (V.uatt.items||[]) : []).filter(x=>x && !x.mtId && !x.deletedAt && !x.mtTrashedAt);
-      
-      for(let aIdx=0; aIdx<regList.length; aIdx++){
-        const exObj = regList[aIdx];
-        if(exObj.a && exObj.a[q.id]!==undefined){
-          pracCount++;
-          const tTime = (exObj.ansAt && exObj.ansAt[q.id]) || exObj.finishedAt || exObj.at || 0;
-          if(tTime > lastPracTime){
-            lastPracTime = tTime;
-            lastAns = exObj.a[q.id];
-          }
-        }
-      }
-
-      // ছাত্রের আজীবনের সেলফ-প্র্যাকটিস সংখ্যা সমন্বয়
-      const stCount = selSt.st && selSt.st[q.id];
-      const lifetimeTotal = stCount ? (stCount[0] + stCount[1]) : 0;
-      const mtUsedByAcad = (q.usedMT || []).length;
-      const estimatedPrac = Math.max(pracCount, lifetimeTotal - mtUsedByAcad);
-
-      if(!estimatedPrac){
-        stuUsageTag='<span style="background:var(--bg);color:var(--muted);border-radius:999px;padding:1px 7px">👤 STP: 0 (New)</span>';
+      if(pickLoading || !pickReady){
+        stuUsageTag='<span style="background:var(--bg);color:var(--muted);border-radius:999px;padding:1px 7px">👤 STP: …</span>';
       }else{
-        const currentlyWrong = !!(selSt.wrong && selSt.wrong[q.id]);
-        const isCorrect = (lastAns !== undefined) ? (lastAns === q.a) : !currentlyWrong;
-        const resIcon = isCorrect ? "✓" : "✕";
-        
-        let timeTxt = "";
-        if(lastPracTime > 0){
-          const dAgo = Math.max(0, Math.floor((Date.now() - lastPracTime) / 864e5));
-          timeTxt = dAgo === 0 ? "today" : bn(dAgo) + "d ago";
+        const pInfo=stuPracMap[q.id],pracCount=pInfo?pInfo.cnt:0,lastPracTime=pInfo?pInfo.lastTime:0,lastAns=pInfo?pInfo.lastAns:undefined;
+        const stCount=selSt.st&&selSt.st[q.id],lifetimeTotal=stCount?(stCount[0]+stCount[1]):0;
+        const stuMtCount=stuMtCntMap[q.id]||0;
+        const totalPrac=Math.max(pracCount,lifetimeTotal-stuMtCount);
+        if(!totalPrac){
+          stuUsageTag='<span style="background:var(--bg);color:var(--muted);border-radius:999px;padding:1px 7px">👤 STP: 0 (New)</span>';
+        }else{
+          const currentlyWrong=!!(selSt.wrong&&selSt.wrong[q.id]);
+          const isCorrect=(lastAns!==undefined)?(lastAns===q.a):!currentlyWrong;
+          const resIcon=isCorrect?"✓":"✕";
+          let timeTxt="";
+          if(lastPracTime>0){
+            const dAgo=Math.max(0,Math.floor((Date.now()-lastPracTime)/864e5));
+            timeTxt=dAgo===0?"today":bn(dAgo)+"d ago";
+          }
+          const bgCol=isCorrect?"var(--okbg)":"var(--badbg)";
+          const txtCol=isCorrect?"var(--ok)":"var(--bad)";
+          stuUsageTag='<span style="background:'+bgCol+';color:'+txtCol+';font-weight:700;border:1px solid '+txtCol+';border-radius:999px;padding:1px 7px" title="ছাত্রের নিজস্ব প্র্যাকটিস (মডেল টেস্ট বাদে)">👤 STP: '+bn(totalPrac)+' ('+(timeTxt?timeTxt+' · ':'')+resIcon+')</span>';
         }
-
-        const bgCol = isCorrect ? "var(--okbg)" : "var(--badbg)";
-        const txtCol = isCorrect ? "var(--ok)" : "var(--bad)";
-        stuUsageTag = '<span style="background:'+bgCol+';color:'+txtCol+';font-weight:700;border:1px solid '+txtCol+';border-radius:999px;padding:1px 7px" title="ছাত্রের নিজস্ব প্র্যাকটিস (মডেল টেস্ট বাদে)">👤 STP: '+bn(estimatedPrac)+' ('+(timeTxt?timeTxt+' · ':'')+resIcon+')</span>';
       }
     }
 
@@ -2830,6 +2849,7 @@ function admMTPickView(){
   const diffOpts='<option value=""'+(!pd?' selected':'')+'>সব কঠিনতা</option><option value="easy"'+(pd==="easy"?' selected':'')+'>🟢 শুধু সহজ (Easy)</option><option value="medium"'+(pd==="medium"?' selected':'')+'>🟡 শুধু মাঝারি (Medium)</option><option value="hard"'+(pd==="hard"?' selected':'')+'>🔴 শুধু কঠিন (Hard)</option>';
   
   const curStuUid=V.mtForm.pickStudent||"";
+  if(curStuUid&&(!V.pickStuAtt||V.pickStuAtt.uid!==curStuUid)&&!(V.pickStuAtt&&V.pickStuAtt.loading))loadPickStudentAllAttempts(curStuUid);
   const uListUsers = (V.usrList || []);
   const stuOpts='<option value="">-- ছাত্র ট্র্যাক: বন্ধ --</option>'+uListUsers.map(u=>'<option value="'+esc(u.uid)+'"'+(curStuUid===u.uid?' selected':'')+'>'+esc(userName(u))+'</option>').join('');
 
@@ -4001,7 +4021,7 @@ app.addEventListener("click",e=>{
   if(act==="mt-lb")return showMTLeaderboard(t.dataset.mtid);
   if(act==="mt-pick-open"){
     if(!V.usrList&&!V.usrLoading)watchUsers();
-    V.mtFormScroll=app.scrollTop;
+    V.mtFormScroll=app.scrollTop;V.pickStuAtt={uid:"",items:[],loading:false,loaded:false};
     return navPush(()=>{V.admPickKey=t.dataset.key;V.admPickQ="";V.admPickId="";V.mtForm.pickInst="";V.mtForm.pickDiff="";V.pickRev={};});
   }
   if(act==="pick-revq"){
@@ -4090,20 +4110,7 @@ app.addEventListener("change",e=>{
   if(t.id==="mt-pick-diff"){V.mtForm.pickDiff=t.value;const y=app.scrollTop;render();app.scrollTop=y;return;}
   if(t.id==="mt-pick-student"){
     V.mtForm.pickStudent=t.value;
-    const lst=document.getElementById("mt-pick-list");
-    if(t.value){
-      if(!V.uatt || V.uatt.uid!==t.value || !V.uatt.loaded){
-        loadUserAttempts(t.value, true);
-      }
-    }
-    if(lst){lst.innerHTML=admMTPickListHtml();trDom(lst);}
-    return;
-  }
-  if(t.id==="mt-pick-student"){
-    V.mtForm.pickStudent=t.value;
-    if(t.value && (!V.uatt || V.uatt.uid!==t.value)){
-      loadUserAttempts(t.value, true);
-    }
+    if(t.value)loadPickStudentAllAttempts(t.value);
     const lst=document.getElementById("mt-pick-list");
     if(lst){lst.innerHTML=admMTPickListHtml();trDom(lst);}
     return;
