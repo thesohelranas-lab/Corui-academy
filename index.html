@@ -2374,7 +2374,7 @@ function planImport(arr){
     else if(cur){IMP_FIELDS.forEach(f=>{if(j[f]!==undefined&&!impSame(cur[f],j[f]))diffs.push({f,old:cur[f],nw:j[f],choice:(cur[f]===undefined||cur[f]===null||cur[f]===""||(Array.isArray(cur[f])&&!cur[f].length))?"take":"keep"});});status=diffs.length?"changed":"same";}
     items.push({i:idx,id,json:j,cur,status,diffs,unmapped,origKey,origS:x.s,origT:x.t});
   });
-  return {items,topicMap,customPfx:{},show:{},showAll:false,editIdx:null};
+  return {items,topicMap,customPfx:{},show:{},showAll:false,editIdx:null,expEdit:{}};
 }
 function admImportText(){
   const raw=document.getElementById("imp").value.trim();if(!raw){alert("JSON পেস্ট করুন");return;}
@@ -2394,79 +2394,61 @@ function updateExplTopicLine(rawExp,sVal,tVal){
   }
   return rawExp;
 }
+const IMP_LABELS={s:"বিষয়",t:"টপিক",q:"প্রশ্ন",o:"অপশন",a:"সঠিক উত্তর",i:"সোর্স",y:"সাল",diff:"কঠিনতা",bn:"অর্থ",e:"সংক্ষিপ্ত ব্যাখ্যা",ex:"উদাহরণ",rule:"নোট",v:"যাচাই"};
+function impEffSubj(x){const d=x.cur&&(x.diffs||[]).find(z=>z.f==="s");return d?(d.choice==="keep"?d.old:d.nw):(x.json.s||"");}
+function impEffTopic(x){const d=x.cur&&(x.diffs||[]).find(z=>z.f==="t");return d?(d.choice==="keep"?d.old:d.nw):(x.json.t||"");}
+function impEffObj(x){
+  if(!x.cur)return x.json;
+  const o=Object.assign({},x.cur);
+  (x.diffs||[]).forEach(d=>{o[d.f]=(d.choice==="take")?d.nw:d.old;});
+  return o;
+}
+function impSyncExpOnTopic(x){
+  const effS=impEffSubj(x),effT=impEffTopic(x);if(!effT)return;
+  if(x.json.explText)x.json.explText=updateExplTopicLine(x.json.explText,effS,effT);
+  const de=(x.diffs||[]).find(d=>d.f==="explText");
+  if(de){
+    if(de.nw)de.nw=updateExplTopicLine(de.nw,effS,effT);
+    if(de.choice==="keep"&&de.old){
+      if(de._origOld===undefined)de._origOld=de.old;
+      de.old=(effT===(x.cur&&x.cur.t)&&!de.oldEdited)?de._origOld:updateExplTopicLine(de.old,effS,effT);
+      if(effT!==(x.cur&&x.cur.t))x.curEdited=true;else if(!de.oldEdited&&!(x.diffs||[]).some(d=>d.oldEdited))x.curEdited=false;
+    }
+  }
+}
+function impFormatVal(f,val,qObj){
+  if(f==="a"){const L=optL(),idx=+val,opts=(qObj&&qObj.o)||[];return (idx>=0&&opts[idx]!==undefined)?(L[idx]+") "+opts[idx]):String(val==null?"":val);}
+  if(f==="o"&&Array.isArray(val)){const L=optL();return val.map((v,i)=>L[i]+") "+v).join("\n");}
+  if(f==="diff")return diffLbl(val||"easy");
+  return typeof val==="object"?JSON.stringify(val):(val==null?"":String(val));
+}
 function impTopicSelectHtml(x){
-  const curS=x.json.s||"",curT=x.json.t||"",mList=masterTopics().filter(mt=>mt.s===curS);
-  let h='<select class="tag-diff" data-act="imp-qtop" data-i="'+x.i+'" data-notr style="font-weight:600;padding:2px 8px;border-radius:8px;max-width:240px">';
-  if(x.unmapped&&curT){
-    h+='<option value="'+esc(curT)+'" selected>'+esc(tlabel(curT))+'</option>';
-  }
-  mList.forEach(mt=>{
-    const isSel=(mt.t===curT);
-    h+='<option value="'+esc(mt.t)+'"'+(isSel&&!x.unmapped?' selected':'')+'>'+esc(tlabel(mt.t))+'</option>';
-  });
-  h+='</select>';
-  return h;
+  const curS=impEffSubj(x),curT=impEffTopic(x),mList=masterTopics().filter(mt=>mt.s===curS);
+  const isUnm=!mList.some(mt=>mt.t===curT);
+  let h='<select class="tag-diff" data-act="imp-qtop" data-i="'+x.i+'" data-notr style="font-weight:600;padding:2px 8px;border-radius:8px;max-width:220px">';
+  if(isUnm&&curT)h+='<option value="'+esc(curT)+'" selected>'+esc(tlabel(curT))+'</option>';
+  mList.forEach(mt=>{h+='<option value="'+esc(mt.t)+'"'+(mt.t===curT?' selected':'')+'>'+esc(tlabel(mt.t))+'</option>';});
+  return h+'</select>';
 }
-function impCardDetailsHtml(x){
-  const q=x.json,L=optL(),opts=q.o||[],ans=(typeof q.a==="number")?q.a:-1;
+function impCardDetailsHtml(x,skipExpl){
+  const q=impEffObj(x),L=optL(),opts=q.o||[],ans=(typeof q.a==="number")?q.a:-1;
   let h='<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--line)"><div class="opts-grid '+optClass(opts)+'">';
-  opts.forEach((o,idx)=>{
-    const ok=(idx===ans);
-    h+='<div class="'+(ok?'opt ok':'opt')+'" style="min-height:36px;padding:4px 8px"><b>'+L[idx]+'</b><span>'+esc(o)+'</span><i>'+(ok?'✔️':'')+'</i></div>';
-  });
-  return h+'</div>'+expl(q)+'</div>';
+  opts.forEach((o,idx)=>{const ok=(idx===ans);h+='<div class="'+(ok?'opt ok':'opt')+'" style="min-height:36px;padding:4px 8px"><b>'+L[idx]+'</b><span>'+esc(o)+'</span><i>'+(ok?'✔️':'')+'</i></div>';});
+  return h+'</div>'+(skipExpl?'':expl(q))+'</div>';
 }
-function impEditBoxHtml(x){
-  const k=x.i,q=x.json,curS=q.s||"English",curT=q.t||"",curDiff=q.diff||"easy";
-  const subs=[];masterTopics().forEach(mt=>{if(mt.s&&!subs.includes(mt.s))subs.push(mt.s);});
-  SUBJ_ORDER.forEach(s=>{if(!subs.includes(s))subs.push(s);});if(curS&&!subs.includes(curS))subs.unshift(curS);
-  const subSel='<label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">বিষয় (Subject)</label><select id="imp_s_'+k+'" data-impsub="'+k+'" data-notr style="width:100%;margin-top:4px">'+subs.map(s=>'<option value="'+esc(s)+'"'+(s===curS?' selected':'')+'>'+esc(s)+'</option>').join("")+'</select>';
-  const topSel='<label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">টপিক (Topic)</label><select id="imp_t_'+k+'" data-imptop="'+k+'" data-notr style="width:100%;margin-top:4px">'+admTopicOpts(curS,curT)+'</select><input type="text" id="imp_t_custom_'+k+'" placeholder="নতুন টপিকের নাম লিখুন…" style="display:none;margin-top:6px">';
-  return '<div class="edit-box" style="margin-top:10px"><b>প্রিভিউ এডিট করুন (ইমপোর্টের আগে):</b><div class="grid2"><div>'+subSel+'</div><div>'+topSel+'</div></div>'+
-    area("প্রশ্ন (Question)","imp_q_"+k,q.q||"",2)+
-    '<div class="grid2"><div>'+fld("সোর্স ও সাল (যেমন: BCS 35th)","imp_src_"+k,srcStr(q))+'</div><div><label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">কঠিনতার স্তর</label><select id="imp_diff_'+k+'" style="width:100%;margin-top:4px"><option value="easy"'+(curDiff==="easy"?' selected':'')+'>🟢 সহজ (Easy)</option><option value="medium"'+(curDiff==="medium"?' selected':'')+'>🟡 মাঝারি (Medium)</option><option value="hard"'+(curDiff==="hard"?' selected':'')+'>🔴 কঠিন (Hard)</option></select></div></div>'+
-    optEditGrid("imp_"+k,q.o||["","","",""],q.a!=null?q.a:0)+
-    area("সম্পূর্ণ ব্যাখ্যা ও উদাহরণ","imp_exp_"+k,composeExplText(q),7)+
-    '<div class="btn-row" style="margin-top:8px"><button type="button" class="btn sm" data-act="imp-edit-save" data-i="'+k+'">✓ প্রিভিউ আপডেট করুন</button><button type="button" class="btn alt sm" data-act="imp-tog-edit" data-i="'+k+'">বাতিল</button></div></div>';
-}
-function impSaveEdit(k){
-  const x=V.imp&&V.imp.items&&V.imp.items.find(it=>it.i===k);if(!x)return;
-  const sVal=gv("imp_s_"+k)||x.json.s||"English";
-  const tEl=document.getElementById("imp_t_"+k);let tVal=tEl?tEl.value:(x.json.t||"");
-  if(tVal==="__new__"){
-    tVal=gv("imp_t_custom_"+k);
-    if(!tVal){alert("নতুন টপিকের নাম লিখুন।");return;}
-    if(sVal==="English"&&!/^(?:Grammar|Vocabulary|Literature)(?::|\b)/i.test(tVal))tVal="Grammar: "+tVal;
+function impSaveExp(k,side){
+  const x=V.imp&&V.imp.items&&V.imp.items.find(it=>it.i===k),ta=document.getElementById("imp_exptxt_"+k);
+  if(!x||!ta)return;
+  const effS=impEffSubj(x),effT=impEffTopic(x),val=updateExplTopicLine(ta.value.trim(),effS,effT);
+  const de=(x.diffs||[]).find(d=>d.f==="explText");if(!de)return;
+  if(side==="old"){
+    de.old=val;de.oldEdited=true;x.curEdited=true;
+    if(x.cur){x.cur.explText=val;const pE=parseExplText(val,x.cur);if(x.cur.bn!==undefined)x.cur.bn=pE.bn;if(x.cur.e!==undefined)x.cur.e=pE.e;}
+  }else{
+    de.nw=val;de.nwEdited=true;x.json.explText=val;
+    const pE=parseExplText(val,x.json);if(x.json.bn!==undefined)x.json.bn=pE.bn;if(x.json.e!==undefined)x.json.e=pE.e;
   }
-  const nq=gv("imp_q_"+k);if(!nq){alert("প্রশ্ন ফাঁকা রাখা যাবে না।");return;}
-  const o4=[0,1,2,3].map(idx=>gv("imp_"+k+"_o"+idx)),radEl=document.querySelector("input[name='imp_"+k+"_ans_rad']:checked"),na=radEl?+radEl.value:0,po=parseOpts(o4,na);
-  if(po.err){alert(po.err);return;}
-  const sp=splitSrc(gv("imp_src_"+k)),dVal=gv("imp_diff_"+k)||"easy",rawExp=updateExplTopicLine(gv("imp_exp_"+k),sVal,tVal),pExt=parseExplText(rawExp,x.json);
-  const oldJson=Object.assign({},x.json),oldS=x.json.s;
-  const matchedTop=masterTopics().find(mt=>normKey(mt.s)===normKey(sVal)&&normKey(mt.t)===normKey(tVal));
-  const finalS=matchedTop?matchedTop.s:sVal,finalT=matchedTop?matchedTop.t:tVal;
-  x.unmapped=!matchedTop;
-  Object.assign(x.json,{s:finalS,t:finalT,q:nq,o:po.opts,a:na,diff:dVal,explText:rawExp});
-  if(x.json.bn!==undefined||(x.cur&&x.cur.bn!==undefined))x.json.bn=pExt.bn;
-  if(x.json.e!==undefined||(x.cur&&x.cur.e!==undefined))x.json.e=pExt.e;
-  if(x.json.ex!==undefined||(x.cur&&x.cur.ex!==undefined))x.json.ex=pExt.ex;
-  if(x.json.rule!==undefined||(x.cur&&x.cur.rule!==undefined))x.json.rule=pExt.rule;
-  if(sp.i||(x.cur&&x.cur.i))x.json.i=sp.i;else delete x.json.i;
-  if(sp.y||(x.cur&&x.cur.y))x.json.y=sp.y;else delete x.json.y;
-  if(x.status==="new"&&idPrefix(oldS)!==idPrefix(finalS))x.id="";
-  if(x.cur){
-    const prevCh={};(x.diffs||[]).forEach(d=>{prevCh[d.f]=d.choice;});
-    const newDiffs=[];
-    IMP_FIELDS.forEach(f=>{
-      if(x.json[f]!==undefined&&!impSame(x.cur[f],x.json[f])){
-        const editedField=!impSame(oldJson[f],x.json[f]);
-        newDiffs.push({f,old:x.cur[f],nw:x.json[f],choice:editedField?"take":(prevCh[f]||"take")});
-      }
-    });
-    x.diffs=newDiffs;x.status=newDiffs.length?"changed":"same";
-    if(x.status==="same")x.choiceSame="keep";
-  }
-  V.imp.editIdx=null;V.imp.show=V.imp.show||{};V.imp.show[k]=true;
+  if(V.imp.expEdit)delete V.imp.expEdit[k];
   const y=app.scrollTop;render();app.scrollTop=y;
 }
 function impView(){
@@ -2492,43 +2474,53 @@ function impView(){
   else if(shown.length>100)h+='<div class="meta">প্রথম ১০০টি প্রিভিউ দেখাচ্ছে (ইমপোর্ট করলে নির্বাচিত সব '+bn(shown.length)+'টিই সেভ হবে)।</div>';
   shown.slice(0,100).forEach(x=>{
     const k=x.i,tag={new:"নতুন",changed:"বদলাবে",same:"অপরিবর্তিত",locked:"তালা লাগানো (বদলাবে না)",dup:"সম্ভাব্য ডুপ্লিকেট (বাদ)"}[x.status];
-    const subRes=x.json.s||"",pfxShown=x.id||(idPrefix(subRes)?idPrefix(subRes)+"…":(V.imp.customPfx[subRes]?V.imp.customPfx[subRes]+"…":"অক্ষর দিন"));
-    const cardBorder=x.unmapped?'border:1.5px solid var(--warn);background:var(--warnbg)':(x.status==="changed"?'border-color:var(--accent)':'');
-    const isShow=(V.imp.show&&V.imp.show[k]!==undefined)?!!V.imp.show[k]:!!V.imp.showAll,isEdit=(V.imp.editIdx===k);
-    h+='<div class="card" style="'+cardBorder+'"><div class="tags"><span>'+tag+'</span><span data-impid="'+k+'" data-notr>'+esc(pfxShown)+'</span><span data-notr>'+esc(subRes)+'</span>'+impTopicSelectHtml(x)+srcTag(x.json)+diffBadgeHtml(x.json.diff||"easy")+(x.unmapped?'<span class="warn-badge">★ নতুন টপিক</span>':'')+'</div><p class="q" style="font-size:16px;margin:4px 0 6px">'+esc(x.json.q||"")+'</p>';
+    const effQ=impEffObj(x),subRes=impEffSubj(x),effT=impEffTopic(x),pfxShown=x.id||(idPrefix(subRes)?idPrefix(subRes)+"…":(V.imp.customPfx[subRes]?V.imp.customPfx[subRes]+"…":"অক্ষর দিন"));
+    const isUnm=!masterTopics().some(mt=>normKey(mt.s)===normKey(subRes)&&normKey(mt.t)===normKey(effT));
+    const cardBorder=isUnm?'border:1.5px solid var(--warn);background:var(--warnbg)':(x.status==="changed"?'border-color:var(--accent)':'');
+    const isShow=(V.imp.show&&V.imp.show[k]!==undefined)?!!V.imp.show[k]:!!V.imp.showAll,expSide=(V.imp.expEdit&&V.imp.expEdit[k])||null;
+    h+='<div class="card" style="'+cardBorder+'"><div class="tags"><span>'+tag+'</span><span data-impid="'+k+'" data-notr>'+esc(pfxShown)+'</span><span data-notr>'+esc(subRes)+'</span>'+impTopicSelectHtml(x)+srcTag(effQ)+diffBadgeHtml(effQ.diff||"easy")+(isUnm?'<span class="warn-badge">★ নতুন টপিক</span>':'')+'</div><p class="q" style="font-size:16px;margin:4px 0 6px">'+esc(effQ.q||"")+'</p>';
     if(x.status==="new")h+='<div class="row"><label><input type="radio" name="impnew_'+k+'" data-impnew="1" data-i="'+k+'" value="take"'+(!x.skipNew?' checked':'')+'> নিন</label><label style="margin-left:12px"><input type="radio" name="impnew_'+k+'" data-impnew="1" data-i="'+k+'" value="skip"'+(x.skipNew?' checked':'')+'> বাতিল</label></div>';
     if(x.status==="same")h+='<div class="row"><label><input type="radio" name="impsame_'+k+'" data-impsame="1" data-i="'+k+'" value="keep"'+(x.choiceSame!=="take"?' checked':'')+'> রাখুন</label><label style="margin-left:12px"><input type="radio" name="impsame_'+k+'" data-impsame="1" data-i="'+k+'" value="take"'+(x.choiceSame==="take"?' checked':'')+'> নিন</label></div>';
     if(x.status==="dup")h+='<div class="meta">এর লেখা ও অপশন প্রায় একই: <span data-notr>'+esc(x.dupId||"")+'</span>। আপনার সিদ্ধান্তে বাদ থাকবে।</div>';
+    const expDiff=(x.status==="changed")?(x.diffs||[]).find(d=>d.f==="explText"):null;
     if(x.status==="changed"){
-      const nonExpDiffs=(x.diffs||[]).filter(d=>d.f!=="explText"),expDiff=(x.diffs||[]).find(d=>d.f==="explText");
+      const nonExpDiffs=(x.diffs||[]).filter(d=>d.f!=="explText");
       if(nonExpDiffs.length){
         h+='<table><tr><th>ঘর</th><th>আগে</th><th>এখন (JSON)</th><th>বাছাই</th></tr>';
         nonExpDiffs.forEach(d=>{
-          const realIdx=x.diffs.indexOf(d),show=v=>esc(String(typeof v==="object"?JSON.stringify(v):(v==null?"":v)).slice(0,160));
-          h+='<tr><td data-notr>'+esc(d.f)+'</td><td data-notr>'+show(d.old)+'</td><td data-notr>'+show(d.nw)+'</td><td><label><input type="radio" name="imp_'+k+'_'+realIdx+'" data-impf="1" data-i="'+k+'" data-j="'+realIdx+'" value="keep"'+(d.choice==="keep"?' checked':'')+'> রাখুন</label><br><label><input type="radio" name="imp_'+k+'_'+realIdx+'" data-impf="1" data-i="'+k+'" data-j="'+realIdx+'" value="take"'+(d.choice==="take"?' checked':'')+'> নিন</label></td></tr>';
+          const realIdx=x.diffs.indexOf(d),oTxt=impFormatVal(d.f,d.old,x.cur),nTxt=impFormatVal(d.f,d.nw,x.json),useWd=(d.f==="q"||d.f==="o"||d.f==="bn"||d.f==="e");
+          const wd=useWd?wordDiff(oTxt,nTxt):null;
+          const oH=wd?(oTxt?wd.a:'<i>(ফাঁকা)</i>'):esc((oTxt||"(ফাঁকা)").slice(0,160)),nH=wd?(nTxt?wd.b:'<i>(ফাঁকা)</i>'):esc((nTxt||"(ফাঁকা)").slice(0,160));
+          h+='<tr><td>'+esc(IMP_LABELS[d.f]||d.f)+'</td><td data-notr style="white-space:pre-wrap">'+oH+'</td><td data-notr style="white-space:pre-wrap">'+nH+'</td><td><label><input type="radio" name="imp_'+k+'_'+realIdx+'" data-impf="1" data-i="'+k+'" data-j="'+realIdx+'" value="keep"'+(d.choice==="keep"?' checked':'')+'> রাখুন</label><br><label><input type="radio" name="imp_'+k+'_'+realIdx+'" data-impf="1" data-i="'+k+'" data-j="'+realIdx+'" value="take"'+(d.choice==="take"?' checked':'')+'> নিন</label></td></tr>';
         });
         h+='</table>';
       }
       if(expDiff){
         const expIdx=x.diffs.indexOf(expDiff);
         h+='<div class="panel df-block" style="margin-top:8px;border-left:3px solid var(--accent)">'+
-          '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px">'+
-            '<b>সম্পূর্ণ ব্যাখ্যা (Explanation)</b>'+
+          '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:gap:6px">'+
+            '<b>📝 ব্যাখ্যা বদলেছে</b>'+
             '<div style="display:flex;gap:12px;align-items:center">'+
               '<label><input type="radio" name="imp_'+k+'_'+expIdx+'" data-impf="1" data-i="'+k+'" data-j="'+expIdx+'" value="keep"'+(expDiff.choice==="keep"?' checked':'')+'> আগেরটি রাখুন</label>'+
               '<label><input type="radio" name="imp_'+k+'_'+expIdx+'" data-impf="1" data-i="'+k+'" data-j="'+expIdx+'" value="take"'+(expDiff.choice==="take"?' checked':'')+'> নতুনটি নিন</label>'+
             '</div>'+
-          '</div>'+
-          '<div class="df-row old"><span class="df-lbl">আগে (ডেটাবেসে যা আছে):</span><div class="exp" style="margin-top:2px">'+esc(formatSavedExplText(expDiff.old,x.cur)||'(ব্যাখ্যা ছিল না)')+'</div></div>'+
-          '<div class="df-row new" style="margin-top:6px"><span class="df-lbl">এখন (নতুন JSON-এ যা এসেছে):</span><div class="exp" style="margin-top:2px">'+esc(formatSavedExplText(expDiff.nw,x.json))+'</div></div>'+
-        '</div>';
+          '</div>';
+        if(isShow||expSide){
+          const oldRaw=formatSavedExplText(expDiff.old,x.cur),nwRaw=formatSavedExplText(expDiff.nw,x.json),wdExp=wordDiff(oldRaw||"(ব্যাখ্যা ছিল না)",nwRaw||"(ব্যাখ্যা ছিল না)");
+          h+='<div class="df-row old" style="margin-top:6px"><div style="display:flex;justify-content:space-between;align-items:center;gap:6px"><span class="df-lbl m-0">আগে (ডেটাবেসে যা আছে):'+(expDiff.oldEdited?' <span class="chg-badge">✏️ এডিটেড</span>':'')+'</span><button type="button" class="btn alt sm" style="padding:1px 7px;font-size:12px" data-act="imp-exp-edit" data-side="old" data-i="'+k+'">'+(expSide==="old"?'✕':'✎')+'</button></div>';
+          if(expSide==="old")h+='<textarea id="imp_exptxt_'+k+'" rows="7" style="margin-top:4px">'+esc(oldRaw)+'</textarea><div class="btn-row" style="margin-top:6px"><button type="button" class="btn sm" data-act="imp-exp-save" data-side="old" data-i="'+k+'">✓ সেভ (আগে)</button><button type="button" class="btn alt sm" data-act="imp-add-note" data-target="imp_exptxt_'+k+'">+ Note টেমপ্লেট</button><button type="button" class="btn alt sm" data-act="imp-exp-edit" data-side="" data-i="'+k+'">বাতিল</button></div>';
+          else h+='<div class="exp" data-notr style="margin-top:4px">'+wdExp.a+'</div>';
+          h+='</div><div class="df-row new" style="margin-top:6px"><div style="display:flex;justify-content:space-between;align-items:center;gap:6px"><span class="df-lbl m-0">এখন (নতুন JSON-এ যা এসেছে):'+(expDiff.nwEdited?' <span class="chg-badge">✏️ এডিটেড</span>':'')+'</span><button type="button" class="btn alt sm" style="padding:1px 7px;font-size:12px" data-act="imp-exp-edit" data-side="new" data-i="'+k+'">'+(expSide==="new"?'✕':'✎')+'</button></div>';
+          if(expSide==="new")h+='<textarea id="imp_exptxt_'+k+'" rows="7" style="margin-top:4px">'+esc(nwRaw)+'</textarea><div class="btn-row" style="margin-top:6px"><button type="button" class="btn sm" data-act="imp-exp-save" data-side="new" data-i="'+k+'">✓ সেভ (নতুন)</button><button type="button" class="btn alt sm" data-act="imp-add-note" data-target="imp_exptxt_'+k+'">+ Note টেমপ্লেট</button><button type="button" class="btn alt sm" data-act="imp-exp-edit" data-side="" data-i="'+k+'">বাতিল</button></div>';
+          else h+='<div class="exp" data-notr style="margin-top:4px">'+wdExp.b+'</div>';
+          h+='</div>';
+        }
+        h+='</div>';
       }
     }
-    if(isShow)h+=impCardDetailsHtml(x);
-    h+='<div class="btn-row" style="margin-top:8px"><button type="button" class="btn alt sm" data-act="imp-tog-show" data-i="'+k+'">'+(isShow?'অপশন ও ব্যাখ্যা লুকান':'অপশন ও ব্যাখ্যা দেখুন')+'</button>';
-    if(x.status!=="locked")h+='<button type="button" class="btn alt sm" data-act="imp-tog-edit" data-i="'+k+'">'+(isEdit?'✕ এডিট বন্ধ':'✎ এডিট')+'</button>';
-    h+='</div>';
-    if(isEdit)h+=impEditBoxHtml(x);
+    if(isShow)h+=impCardDetailsHtml(x,!!expDiff);
+    const btnLbl=expDiff?(isShow?'অপশন ও তুলনা লুকান':'অপশন ও তুলনা দেখুন'):(isShow?'অপশন ও ব্যাখ্যা লুকান':'অপশন ও ব্যাখ্যা দেখুন');
+    h+='<div class="btn-row" style="margin-top:8px"><button type="button" class="btn alt sm" data-act="imp-tog-show" data-i="'+k+'">'+btnLbl+'</button></div>';
     h+='</div>';
   });
   return h;
@@ -2559,7 +2551,7 @@ function impApply(){
       if(x.choiceSame==="take")out.push(Object.assign({},x.cur,x.json,{id:x.id,s:finalS,t:finalT}));
       return;
     }
-    if(x.status!=="changed"||!x.diffs.some(d=>d.choice==="take"))return;
+    if(x.status!=="changed"||(!x.diffs.some(d=>d.choice==="take")&&!x.curEdited))return;
     const obj=Object.assign({},x.cur);
     x.diffs.forEach(d=>{obj[d.f]=d.choice==="take"?d.nw:d.old;});
     obj.id=x.id;
@@ -4171,8 +4163,9 @@ app.addEventListener("click",e=>{
   if(act==="impfilter"){V.impF=t.dataset.f;return render();}if(act==="impapply")return impApply();if(act==="impcancel"){V.imp=null;return render();}
   if(act==="imp-show-all"){if(V.imp){V.imp.showAll=!V.imp.showAll;V.imp.show={};}const y=app.scrollTop;render();app.scrollTop=y;return;}
   if(act==="imp-tog-show"){if(V.imp){const k=+t.dataset.i;V.imp.show=V.imp.show||{};const cur=(V.imp.show[k]!==undefined)?!!V.imp.show[k]:!!V.imp.showAll;V.imp.show[k]=!cur;}const y=app.scrollTop;render();app.scrollTop=y;return;}
-  if(act==="imp-tog-edit"){if(V.imp){const k=+t.dataset.i;V.imp.editIdx=(V.imp.editIdx===k)?null:k;}const y=app.scrollTop;render();app.scrollTop=y;return;}
-  if(act==="imp-edit-save")return impSaveEdit(+t.dataset.i);
+  if(act==="imp-exp-edit"){if(V.imp){const k=+t.dataset.i,sd=t.dataset.side||null;V.imp.expEdit=V.imp.expEdit||{};V.imp.expEdit[k]=(V.imp.expEdit[k]===sd)?null:sd;if(V.imp.expEdit[k]){V.imp.show=V.imp.show||{};V.imp.show[k]=true;}}const y=app.scrollTop;render();app.scrollTop=y;return;}
+  if(act==="imp-exp-save")return impSaveExp(+t.dataset.i,t.dataset.side);
+  if(act==="imp-add-note"){const ta=document.getElementById(t.dataset.target);if(ta){const tpl="\nNote: \nEx 1:  → \n()";ta.value=(ta.value.replace(/\s+$/,"")+tpl).replace(/^\n/,"");ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length);}return;}
   if(act==="imp-take-all"||act==="imp-keep-all"){
     const ch=act==="imp-take-all"?"take":"keep";
     if(V.imp&&V.imp.items){V.imp.items.forEach(x=>{if(x.status==="changed")(x.diffs||[]).forEach(d=>{d.choice=ch;});});}
@@ -4301,22 +4294,24 @@ app.addEventListener("change",e=>{
   if(t.dataset.act==="imp-qtop"){
     const idx=+t.dataset.i,x=V.imp&&V.imp.items[idx];
     if(x){
-      const newT=t.value;x.json.t=newT;
-      const isMaster=masterTopics().some(mt=>mt.s===x.json.s&&mt.t===newT);
+      const newT=t.value,effS=impEffSubj(x),isMaster=masterTopics().some(mt=>normKey(mt.s)===normKey(effS)&&normKey(mt.t)===normKey(newT));
       x.unmapped=!isMaster;
-      x.json.explText=updateExplTopicLine(x.json.explText,x.json.s,newT);
-      if(x.status==="changed"){
+      if(x.cur){
         let dt=(x.diffs||[]).find(d=>d.f==="t");
-        if(x.cur&&x.cur.t!==newT){if(!dt){dt={f:"t",old:x.cur.t,nw:newT,choice:"take"};x.diffs.push(dt);}else{dt.nw=newT;dt.choice="take";}}
-        else if(dt){x.diffs=x.diffs.filter(d=>d.f!=="t");}
-        let de=(x.diffs||[]).find(d=>d.f==="explText");if(de)de.nw=x.json.explText;
-      }
+        if(x.cur.t===newT){if(dt)dt.choice="keep";}
+        else{x.json.t=newT;if(!dt){dt={f:"t",old:x.cur.t,nw:newT,choice:"take"};x.diffs.push(dt);}else{dt.nw=newT;dt.choice="take";}x.status="changed";}
+      }else{x.json.t=newT;}
+      impSyncExpOnTopic(x);
     }
     const y=app.scrollTop;render();app.scrollTop=y;return;
   }
   if(t.dataset.impnew!==undefined){V.imp.items[+t.dataset.i].skipNew=(t.value==="skip");const y=app.scrollTop;render();app.scrollTop=y;return;}
   if(t.dataset.impsame!==undefined){V.imp.items[+t.dataset.i].choiceSame=t.value;const y=app.scrollTop;render();app.scrollTop=y;return;}
-  if(t.dataset.impf!==undefined){V.imp.items[+t.dataset.i].diffs[+t.dataset.j].choice=t.value;const y=app.scrollTop;render();app.scrollTop=y;return;}
+  if(t.dataset.impf!==undefined){
+    const x=V.imp.items[+t.dataset.i],d=x&&x.diffs[+t.dataset.j];
+    if(d){d.choice=t.value;if(d.f==="t"||d.f==="s")impSyncExpOnTopic(x);}
+    const y=app.scrollTop;render();app.scrollTop=y;return;
+  }
   if(t.dataset.reqsel!==undefined){if(t.checked)V.reqSel[t.dataset.reqsel]=true;else delete V.reqSel[t.dataset.reqsel];const y=app.scrollTop;render();app.scrollTop=y;return;}
   if(t.dataset.lsel!==undefined){V.lockSel=V.lockSel||{};V.lockSel[t.dataset.lsel]=t.checked;return;}
   if(t.dataset.act==="mt-pick-tog"){
