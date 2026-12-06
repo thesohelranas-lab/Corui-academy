@@ -1405,7 +1405,7 @@ function formatSavedExplText(raw,q){
   const rawLines=String(raw||"").replace(/\r\n?/g,"\n").split("\n"),out=[];
   for(let i=0;i<rawLines.length;i++){
     let ln=rawLines[i];
-    if(i===0&&q&&q.t&&/^(?:Question-|Q\s*[-:]|প্রশ্ন\s*:)\s*\([^\r\n]*\)/i.test(ln.trim()))ln=(isEng?"Q: (":"প্রশ্ন: (")+tlabel(q.t)+")";
+    if(i===0&&q&&q.t&&/^(?:Question-|Q\s*[-:]|প্রশ্ন\s*:)[\s\S]*?(?=\r?\n|$)/i.test(ln.trim()))ln=(isEng?"Q: (":"প্রশ্ন: (")+tlabel(q.t)+")";
     if(/^(?:Meaning|Bangla Meaning|অর্থ)\s*:\s*$/i.test(ln.trim()))continue;
     if(!isEng){
       ln=ln.replace(/^Q\s*:/i,"প্রশ্ন:")
@@ -1425,6 +1425,15 @@ function formatSavedExplText(raw,q){
     out.push(ln);
   }
   return out.join("\r\n");
+}
+function updateExplTopicLine(rawExp,sVal,tVal){
+  if(!rawExp)return rawExp;
+  const isEng=isEnglishSubj(sVal),hdr=(isEng?"Q: (":"প্রশ্ন: (")+tlabel(tVal)+")";
+  const lines=String(rawExp).replace(/\r\n?/g,"\n").split("\n");
+  if(lines.length&&/^(?:Question-|Q\s*[-:]|প্রশ্ন\s*:)[\s\S]*?(?=\r?\n|$)/i.test(lines[0].trim())){
+    lines[0]=hdr;return lines.join("\r\n");
+  }
+  return rawExp;
 }
 function composeExplText(q){
   if(!q)return "";
@@ -2498,29 +2507,34 @@ function impView(){
       if(expDiff){
         const expIdx=x.diffs.indexOf(expDiff);
         h+='<div class="panel df-block" style="margin-top:8px;border-left:3px solid var(--accent)">'+
-          '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:gap:6px">'+
-            '<b>📝 ব্যাখ্যা বদলেছে</b>'+
+          '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">'+
+            '<b data-notr>📝 ব্যাখ্যা বদলেছে</b>'+
             '<div style="display:flex;gap:12px;align-items:center">'+
-              '<label><input type="radio" name="imp_'+k+'_'+expIdx+'" data-impf="1" data-i="'+k+'" data-j="'+expIdx+'" value="keep"'+(expDiff.choice==="keep"?' checked':'')+'> আগেরটি রাখুন</label>'+
-              '<label><input type="radio" name="imp_'+k+'_'+expIdx+'" data-impf="1" data-i="'+k+'" data-j="'+expIdx+'" value="take"'+(expDiff.choice==="take"?' checked':'')+'> নতুনটি নিন</label>'+
+              '<label data-notr><input type="radio" name="imp_'+k+'_'+expIdx+'" data-impf="1" data-i="'+k+'" data-j="'+expIdx+'" value="keep"'+(expDiff.choice==="keep"?' checked':'')+'> আগেরটি রাখুন</label>'+
+              '<label data-notr><input type="radio" name="imp_'+k+'_'+expIdx+'" data-impf="1" data-i="'+k+'" data-j="'+expIdx+'" value="take"'+(expDiff.choice==="take"?' checked':'')+'> নতুনটি নিন</label>'+
             '</div>'+
           '</div>';
-        if(isShow||expSide){
-          const oldRaw=formatSavedExplText(expDiff.old,x.cur),nwRaw=formatSavedExplText(expDiff.nw,x.json),wdExp=wordDiff(oldRaw||"(ব্যাখ্যা ছিল না)",nwRaw||"(ব্যাখ্যা ছিল না)");
-          h+='<div class="df-row old" style="margin-top:6px"><div style="display:flex;justify-content:space-between;align-items:center;gap:6px"><span class="df-lbl m-0">আগে (ডেটাবেসে যা আছে):'+(expDiff.oldEdited?' <span class="chg-badge">✏️ এডিটেড</span>':'')+'</span><button type="button" class="btn alt sm" style="padding:1px 7px;font-size:12px" data-act="imp-exp-edit" data-side="old" data-i="'+k+'">'+(expSide==="old"?'✕':'✎')+'</button></div>';
-          if(expSide==="old")h+='<textarea id="imp_exptxt_'+k+'" rows="7" style="margin-top:4px">'+esc(oldRaw)+'</textarea><div class="btn-row" style="margin-top:6px"><button type="button" class="btn sm" data-act="imp-exp-save" data-side="old" data-i="'+k+'">✓ সেভ (আগে)</button><button type="button" class="btn alt sm" data-act="imp-add-note" data-target="imp_exptxt_'+k+'">+ Note টেমপ্লেট</button><button type="button" class="btn alt sm" data-act="imp-exp-edit" data-side="" data-i="'+k+'">বাতিল</button></div>';
-          else h+='<div class="exp" data-notr style="margin-top:4px">'+wdExp.a+'</div>';
-          h+='</div><div class="df-row new" style="margin-top:6px"><div style="display:flex;justify-content:space-between;align-items:center;gap:6px"><span class="df-lbl m-0">এখন (নতুন JSON-এ যা এসেছে):'+(expDiff.nwEdited?' <span class="chg-badge">✏️ এডিটেড</span>':'')+'</span><button type="button" class="btn alt sm" style="padding:1px 7px;font-size:12px" data-act="imp-exp-edit" data-side="new" data-i="'+k+'">'+(expSide==="new"?'✕':'✎')+'</button></div>';
-          if(expSide==="new")h+='<textarea id="imp_exptxt_'+k+'" rows="7" style="margin-top:4px">'+esc(nwRaw)+'</textarea><div class="btn-row" style="margin-top:6px"><button type="button" class="btn sm" data-act="imp-exp-save" data-side="new" data-i="'+k+'">✓ সেভ (নতুন)</button><button type="button" class="btn alt sm" data-act="imp-add-note" data-target="imp_exptxt_'+k+'">+ Note টেমপ্লেট</button><button type="button" class="btn alt sm" data-act="imp-exp-edit" data-side="" data-i="'+k+'">বাতিল</button></div>';
-          else h+='<div class="exp" data-notr style="margin-top:4px">'+wdExp.b+'</div>';
-          h+='</div>';
-        }
-        h+='</div>';
       }
     }
-    if(isShow)h+=impCardDetailsHtml(x,!!expDiff);
-    const btnLbl=expDiff?(isShow?'অপশন ও তুলনা লুকান':'অপশন ও তুলনা দেখুন'):(isShow?'অপশন ও ব্যাখ্যা লুকান':'অপশন ও ব্যাখ্যা দেখুন');
+    const hasExpDiff=!!expDiff;
+    const btnLbl=hasExpDiff?(isShow?'অপশন ও তুলনা লুকান':'অপশন ও তুলনা দেখুন'):(isShow?'অপশন ও ব্যাখ্যা লুকান':'অপশন ও ব্যাখ্যা দেখুন');
     h+='<div class="btn-row" style="margin-top:8px"><button type="button" class="btn alt sm" data-act="imp-tog-show" data-i="'+k+'">'+btnLbl+'</button></div>';
+    if(isShow||expSide){
+      if(expDiff){
+        const oldObj=Object.assign({},x.cur,{s:subRes,t:impEffTopic(x)}),nwObj=Object.assign({},x.json,{s:subRes,t:impEffTopic(x)});
+        const oldRaw=formatSavedExplText(expDiff.old,oldObj),nwRaw=formatSavedExplText(expDiff.nw,nwObj),wdExp=wordDiff(oldRaw||"(ব্যাখ্যা ছিল না)",nwRaw||"(ব্যাখ্যা ছিল না)");
+        h+='<div class="df-row old" style="margin-top:6px"><div style="display:flex;justify-content:space-between;align-items:center;gap:6px"><span class="df-lbl m-0" data-notr>আগে (ডেটাবেসে যা আছে):'+(expDiff.oldEdited?' <span class="chg-badge">✏️ এডিটেড</span>':'')+'</span><button type="button" class="btn alt sm" style="padding:1px 7px;font-size:12px" data-act="imp-exp-edit" data-side="old" data-i="'+k+'">'+(expSide==="old"?'✕':'✎')+'</button></div>';
+        if(expSide==="old")h+='<textarea id="imp_exptxt_'+k+'" rows="7" style="margin-top:4px">'+esc(oldRaw)+'</textarea><div class="btn-row" style="margin-top:6px"><button type="button" class="btn sm" data-act="imp-exp-save" data-side="old" data-i="'+k+'">✓ সেভ (আগে)</button><button type="button" class="btn alt sm" data-act="imp-add-note" data-target="imp_exptxt_'+k+'">+ Note টেমপ্লেট</button><button type="button" class="btn alt sm" data-act="imp-exp-edit" data-side="" data-i="'+k+'">বাতিল</button></div>';
+        else h+='<div class="exp" data-notr style="margin-top:4px">'+wdExp.a+'</div>';
+        h+='</div><div class="df-row new" style="margin-top:6px"><div style="display:flex;justify-content:space-between;align-items:center;gap:6px"><span class="df-lbl m-0" data-notr>এখন (নতুন JSON-এ যা এসেছে):'+(expDiff.nwEdited?' <span class="chg-badge">✏️ এডিটেড</span>':'')+'</span><button type="button" class="btn alt sm" style="padding:1px 7px;font-size:12px" data-act="imp-exp-edit" data-side="new" data-i="'+k+'">'+(expSide==="new"?'✕':'✎')+'</button></div>';
+        if(expSide==="new")h+='<textarea id="imp_exptxt_'+k+'" rows="7" style="margin-top:4px">'+esc(nwRaw)+'</textarea><div class="btn-row" style="margin-top:6px"><button type="button" class="btn sm" data-act="imp-exp-save" data-side="new" data-i="'+k+'">✓ সেভ (নতুন)</button><button type="button" class="btn alt sm" data-act="imp-add-note" data-target="imp_exptxt_'+k+'">+ Note টেমপ্লেট</button><button type="button" class="btn alt sm" data-act="imp-exp-edit" data-side="" data-i="'+k+'">বাতিল</button></div>';
+        else h+='<div class="exp" data-notr style="margin-top:4px">'+wdExp.b+'</div>';
+        h+='</div></div>';
+      }
+      h+=impCardDetailsHtml(x,hasExpDiff);
+    }else if(expDiff){
+      h+='</div>';
+    }
     h+='</div>';
   });
   return h;
