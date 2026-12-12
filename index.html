@@ -1462,9 +1462,7 @@ function parseExplText(raw,qObj){
   const mExp=raw.match(/^(?:Explanation|Exp|ব্যাখ্যা)\s*:\s*([\s\S]*?)(?=(?:^(?:Example\s*\d*|Ex\s*\d*|উদাহরণ\s*[০-৯\d]*|Exceptional Rule|Note|নোট)\s*:|$))/im);
   return {explText:raw,bn:mBn?mBn[1].trim():"",e:mExp?mExp[1].trim():"",ex:qObj?qObj.ex||[]:[],rule:qObj?qObj.rule||null:null};
 }
-const explHtml=raw=>esc(raw).replace(/(^|
-?
-)((?:প্রশ্ন|অর্থ|ব্যাখ্যা|উদাহরণ(?:\s*[০-৯\d]+)?|নোট|Question|Q|Bangla Meaning|Meaning|Explanation|Exp|Example(?:\s*\d+)?|Ex(?:\s*\d+)?|Exceptional Rule|Note)\s*:)/gim,'$1<b>$2</b>'); const expl=q=>'<div class="exp">'+explHtml(composeExplText(q))+'</div>';
+const explHtml=raw=>esc(raw).replace(/(^|\u000d?\u000a)((?:প্রশ্ন|অর্থ|ব্যাখ্যা|উদাহরণ(?:\s*[০-৯\d]+)?|নোট|Question|Q|Bangla Meaning|Meaning|Explanation|Exp|Example(?:\s*\d+)?|Ex(?:\s*\d+)?|Exceptional Rule|Note)\s*:)/gim,'$1<b>$2</b>');const expl=q=>'<div class="exp">'+explHtml(composeExplText(q))+'</div>';
 function rwBadge(qid,isAdminView){
   let targetSt=null;
   if(!isAdminView&&S&&S.st){
