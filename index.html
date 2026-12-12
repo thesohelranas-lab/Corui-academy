@@ -1149,8 +1149,9 @@ const COLL=(()=>{try{return new Intl.Collator(["bn","en"],{numeric:true,sensitiv
 const SUBJ_ORDER=["বাংলা","English","সাধারণ জ্ঞান","গণিত"];
 const STU_SORT_OPTS=[["default","ডিফল্ট"],["az","নাম অনুযায়ী (A→Z)"],["new","নতুন MCQ বেশি থেকে কম"],["weak","দুর্বল টপিক আগে"]];
 const ADM_SORT_OPTS=[["most","প্রশ্ন বেশি থেকে কম"],["az","নাম অনুযায়ী (A→Z)"],["least","সবচেয়ে কম ব্যবহৃত আগে"]];
-const gname=x=>x.s==="English"?(x.t==="Literature"?"Literature":(x.t.indexOf("Vocabulary: ")===0?"Vocabulary":"Grammar")):x.s;
-const tlabel=t=>t.replace(/^(?:Grammar|Vocabulary):\s*/,"");
+const gkGrp=t=>t==="বাংলাদেশ বিষয়াবলি"||t.indexOf("বাংলাদেশ বিষয়াবলি: ")===0?"বাংলাদেশ বিষয়াবলি":(t==="আন্তর্জাতিক বিষয়াবলি"||t.indexOf("আন্তর্জাতিক বিষয়াবলি: ")===0?"আন্তর্জাতিক বিষয়াবলি":(t==="সাম্প্রতিক বিষয়াবলি"||t.indexOf("সাম্প্রতিক বিষয়াবলি: ")===0?"সাম্প্রতিক বিষয়াবলি":"সাধারণ জ্ঞান"));
+const gname=x=>x.s==="English"?(x.t==="Literature"?"Literature":(x.t.indexOf("Vocabulary: ")===0?"Vocabulary":"Grammar")):(x.s==="সাধারণ জ্ঞান"?gkGrp(x.t||""):x.s);
+const tlabel=t=>t.replace(/^(?:Grammar|Vocabulary|বাংলাদেশ বিষয়াবলি|আন্তর্জাতিক বিষয়াবলি|সাম্প্রতিক বিষয়াবলি):\s*/,"");
 const srcOf=x=>(x.i?x.i:"")+(x.y?" "+x.y:"");
 const srcTag=q=>q&&q.i?'<span data-notr>['+esc(q.i)+(q.y?' '+esc(q.y):'')+']</span>':'';
 function topicRankMap(){const m={},subR={};let sc=0;TOPIC_LIST.forEach((it,i)=>{const k=it.s+"||"+it.t;if(m[k]===undefined)m[k]=i;if(subR[it.s]===undefined)subR[it.s]=sc++;});return {top:m,sub:subR};}
@@ -1461,7 +1462,9 @@ function parseExplText(raw,qObj){
   const mExp=raw.match(/^(?:Explanation|Exp|ব্যাখ্যা)\s*:\s*([\s\S]*?)(?=(?:^(?:Example\s*\d*|Ex\s*\d*|উদাহরণ\s*[০-৯\d]*|Exceptional Rule|Note|নোট)\s*:|$))/im);
   return {explText:raw,bn:mBn?mBn[1].trim():"",e:mExp?mExp[1].trim():"",ex:qObj?qObj.ex||[]:[],rule:qObj?qObj.rule||null:null};
 }
-const expl=q=>'<div class="exp">'+esc(composeExplText(q))+'</div>';
+const explHtml=raw=>esc(raw).replace(/(^|
+?
+)((?:প্রশ্ন|অর্থ|ব্যাখ্যা|উদাহরণ(?:\s*[০-৯\d]+)?|নোট|Question|Q|Bangla Meaning|Meaning|Explanation|Exp|Example(?:\s*\d+)?|Ex(?:\s*\d+)?|Exceptional Rule|Note)\s*:)/gim,'$1<b>$2</b>'); const expl=q=>'<div class="exp">'+explHtml(composeExplText(q))+'</div>';
 function rwBadge(qid,isAdminView){
   let targetSt=null;
   if(!isAdminView&&S&&S.st){
@@ -1503,7 +1506,7 @@ function printExamPdf(ex,withAns){
   const rows=qs.map((q,idx)=>{
     let head="";if(subjMode&&q.s!==pSub){pSub=q.s;pNo=0;head='<h2 class="part">'+esc(q.s)+'</h2>';}
     pNo++;const shownNo=subjMode?pNo:idx+1,opts=q.o.map((o,k)=>{const ok=withAns&&k===q.a;return '<div class="opt-cell'+(ok?' ok':'')+'"><b>'+L[k]+')</b> '+esc(o)+(ok?' ✓':'')+'</div>';}).join("");
-    return head+'<div class="q-item"><div class="q-txt"><span class="qn">'+bn(shownNo)+'.</span> '+esc(q.q)+'</div><div class="opts-grid '+optClass(q.o)+'">'+opts+'</div>'+(withAns?'<div class="exp-box"><b>'+(isEn?'Answer: ':'উত্তর: ')+L[q.a]+')</b> '+esc(composeExplText(q))+'</div>':'')+'</div>';
+    return head+'<div class="q-item"><div class="q-txt"><span class="qn">'+bn(shownNo)+'.</span> '+esc(q.q)+'</div><div class="opts-grid '+optClass(q.o)+'">'+opts+'</div>'+(withAns?'<div class="exp-box"><b>'+(isEn?'Answer: ':'উত্তর: ')+L[q.a]+')</b> '+explHtml(composeExplText(q))+'</div>':'')+'</div>';
   }).join("");
   const metaTxt=isEn?('Total Questions: '+bn(qs.length)+' · Negative Marking: '+bn(ex.neg!=null?ex.neg:NEG)+(ex.dur?' · Time: '+fmtSec(ex.dur):'')+' · '+fmt(ex.at)+(withAns?' · With Answers':'')):('মোট প্রশ্ন: '+bn(qs.length)+' · নেগেটিভ মার্কিং: '+bn(ex.neg!=null?ex.neg:NEG)+(ex.dur?' · সময়: '+fmtSec(ex.dur):'')+' · '+fmt(ex.at)+(withAns?' · উত্তরপত্রসহ':''));
   const html='<!DOCTYPE html><html lang="'+(isEn?"en":"bn")+'"><head><meta charset="utf-8"><title>'+esc(ex.name)+'</title><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Sans+Bengali:wght@400;600;700&display=swap" rel="stylesheet"><style>body{font-family:"Inter","Noto Sans Bengali",sans-serif;color:#111;margin:12mm 10mm;line-height:1.4;font-size:14px}.hdr{text-align:center;border-bottom:1.5px solid #222;padding-bottom:6px;margin-bottom:10px}.hdr h1{font-size:18px;margin:0 0 4px}.hdr .meta{color:#555;font-size:11.5px}.cols{column-count:2;column-gap:18px;column-rule:1px solid #ddd}.q-item{break-inside:avoid;page-break-inside:avoid;margin-bottom:10px;padding-bottom:4px}.q-txt{font-weight:400;margin-bottom:3px;overflow-wrap:break-word;word-break:normal}.q-txt .qn,.opt-cell b{font-weight:400}h2.part{font-size:15px;margin:14px 0 6px;border-bottom:1px solid #999;font-weight:600}.opts-grid{display:grid;gap:2px 10px;margin-left:4px}.opts-4{grid-template-columns:repeat(4,1fr)}.opts-2{grid-template-columns:1fr 1fr}.opts-1{grid-template-columns:1fr}.opt-cell{overflow-wrap:break-word;word-break:normal}.opt-cell b{margin-right:2px}.opt-cell.ok{color:#0e6b40;font-weight:700}.exp-box{font-size:12px;color:#333;background:#f3f5f9;padding:4px 8px;border-radius:4px;margin-top:4px;white-space:pre-wrap;line-height:1.45;overflow-wrap:break-word;word-break:normal}@media print{body{margin:8mm 8mm}.hdr{margin-bottom:8px}}</style></head><body><div class="hdr"><h1>'+esc(ex.name)+'</h1><div class="meta">'+metaTxt+'</div></div><div class="cols">'+rows+'</div></body></html>';
@@ -1517,22 +1520,57 @@ function exportExamPptx(ex){
   if(typeof PptxGenJS==="undefined"){alert(S.lang==="en"?"Slide library failed to load. Please check internet and reload.":"স্লাইড লাইব্রেরি লোড হয়নি। দয়া করে ইন্টারনেট সংযোগ চেক করে পেজ রিলোড দিন।");return;}
   const qs=ex.ids.map(id=>BY[id]).filter(Boolean),L=optL();
   if(!qs.length){alert(S.lang==="bn"?"কোনো প্রশ্ন পাওয়া যায়নি।":"No questions found.");return;}
+  let maxLines=0;
+  for(let i=0;i<qs.length;i+=2){
+    let ln=0;qs.slice(i,i+2).forEach((q,pi)=>{if(pi>0)ln+=1;ln+=Math.max(1,Math.ceil(((q.q||"").length+22)/56));(q.o||[]).forEach(o=>{ln+=Math.max(1,Math.ceil(((o||"").length+4)/56));});});
+    if(ln>maxLines)maxLines=ln;
+  }
+  const autoSz=maxLines<=11?28:(maxLines<=14?25:(maxLines<=17?22:20));
+  const szIn=prompt(S.lang==="en"?("Slide MCQ font size (recommended: "+autoSz+", range 14–40):"):("স্লাইডের MCQ ফন্ট সাইজ লিখুন (অটো সুপারিশ: "+autoSz+", সীমা ১৪–৪০):"),String(autoSz));
+  if(szIn===null)return;
+  const fontSize=Math.min(40,Math.max(14,+szIn||autoSz));
   const pptx=new PptxGenJS();pptx.layout="LAYOUT_WIDE";pptx.title=ex.name||"Corui Academy";
+  const canRichNotes=typeof JSZip!=="undefined"&&typeof pptx.write==="function",notesList=[];
+  const xmlEsc=s=>String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&apos;");
+  const noteHeadRe=/^(\([A-Za-z]+\d+\s+-\s+[^)]+\)|(?:Answer|প্রশ্ন|অর্থ|ব্যাখ্যা|উদাহরণ(?:\s*[০-৯\d]+)?|নোট|Question|Q|Bangla Meaning|Meaning|Explanation|Exp|Example(?:\s*\d+)?|Ex(?:\s*\d+)?|Exceptional Rule|Note)\s*:)(.*)$/i;
+  const noteToXml=txt=>String(txt||"").replace(/\r\n?/g,"\n").split("\n").map(ln=>{
+    if(!ln)return '<a:p><a:endParaRPr dirty="0"/></a:p>';
+    const m=noteHeadRe.exec(ln);
+    if(m)return '<a:p><a:r><a:rPr b="1" dirty="0"/><a:t xml:space="preserve">'+xmlEsc(m[1])+'</a:t></a:r>'+(m[2]?'<a:r><a:rPr dirty="0"/><a:t xml:space="preserve">'+xmlEsc(m[2])+'</a:t></a:r>':'')+'</a:p>';
+    return '<a:p><a:r><a:rPr dirty="0"/><a:t xml:space="preserve">'+xmlEsc(ln)+'</a:t></a:r></a:p>';
+  }).join("");
   for(let i=0;i<qs.length;i+=2){
     const pair=qs.slice(i,i+2),slide=pptx.addSlide(),runs=[],noteParts=[];
     pair.forEach((q,pi)=>{
       const src=srcOf(q),qHead=q.id+". "+q.q+(src?" ["+src+"]":"");
-      if(pi>0)runs.push({text:"",options:{breakLine:true,fontSize:16}});
-      runs.push({text:qHead,options:{bold:false,color:"000000",breakLine:true}});
-      q.o.forEach((o,k)=>{runs.push({text:L[k]+") "+o,options:{bold:false,color:"000000",breakLine:!(pi===pair.length-1&&k===q.o.length-1)}});});
+      if(pi>0)runs.push({text:"",options:{breakLine:true,fontSize:Math.max(10,Math.round(fontSize*0.58))}});
+      runs.push({text:qHead,options:{bold:false,color:"000000",fontSize,breakLine:true}});
+      q.o.forEach((o,k)=>{runs.push({text:L[k]+") "+o,options:{bold:false,color:"000000",fontSize,breakLine:!(pi===pair.length-1&&k===q.o.length-1)}});});
       const rawExp=composeExplText(q).replace(/^(?:Question-|Q:|প্রশ্ন:)\s*\([^\r\n]*\)\r?\n?/i,"").trim();
       noteParts.push("("+q.id+" - "+tlabel(q.t)+")\nAnswer: "+L[q.a]+(rawExp?"\n"+rawExp:""));
     });
-    slide.addText(runs,{shape:pptx.ShapeType.rect,x:0.4,y:0.3,w:12.53,h:6.9,fill:{color:"FFFFFF"},line:{color:"E0E4EE",pt:1},valign:"top",margin:[14,18,14,18],fontFace:"Times New Roman",fontSize:28,bold:false,paraSpaceAfter:2});
-    slide.addNotes(noteParts.join("\n\n--------------------------------\n\n"));
+    slide.addText(runs,{shape:pptx.ShapeType.rect,x:0.4,y:0.3,w:12.53,h:6.9,fill:{color:"FFFFFF"},line:{color:"E0E4EE",pt:1},valign:"top",margin:[14,18,14,18],fontFace:"Times New Roman",fontSize,bold:false,paraSpaceAfter:2,fit:"resize"});
+    const fullNote=noteParts.join("\n\n--------------------------------\n\n");
+    notesList.push(fullNote);
+    slide.addNotes(canRichNotes?("__CORUI_NOTE_"+(notesList.length-1)+"__"):fullNote);
   }
   const fname=(ex.name||"Corui_Slides").replace(/[\\/:*?"<>|]/g,"_").slice(0,60)+".pptx";
-  pptx.writeFile({fileName:fname}).catch(err=>alert((S.lang==="en"?"Slide download failed: ":"স্লাইড ডাউনলোড হয়নি: ")+err.message));
+  if(!canRichNotes){
+    pptx.writeFile({fileName:fname}).catch(err=>alert((S.lang==="en"?"Slide download failed: ":"স্লাইড ডাউনলোড হয়নি: ")+err.message));
+    return;
+  }
+  pptx.write({outputType:"blob"}).then(blob=>JSZip.loadAsync(blob)).then(zip=>{
+    const jobs=[];
+    zip.file(/^ppt\/notesSlides\/notesSlide\d+\.xml$/).forEach(f=>{
+      jobs.push(f.async("string").then(xml=>{
+        const upd=xml.replace(/<a:p\b[^>]*>(?:(?!<\/a:p>)[\s\S])*?__CORUI_NOTE_(\d+)__(?:(?!<\/a:p>)[\s\S])*?<\/a:p>/g,(_,idx)=>noteToXml(notesList[+idx]||""));
+        zip.file(f.name,upd);
+      }));
+    });
+    return Promise.all(jobs).then(()=>zip.generateAsync({type:"blob",mimeType:"application/vnd.openxmlformats-officedocument.presentationml.presentation"}));
+  }).then(outBlob=>{
+    const a=document.createElement("a");a.href=URL.createObjectURL(outBlob);a.download=fname;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+  }).catch(err=>alert((S.lang==="en"?"Slide download failed: ":"স্লাইড ডাউনলোড হয়নি: ")+err.message));
 }
 function mtAsExamObj(mt){return mt?{id:mt.id,name:mt.title,ids:mtOrderIds((mt.qids||[]).filter(id=>!!BY[id]),mt.mode||"subject",mt.order||"serial",mt.subjOrder),dur:mt.dur,neg:mt.neg!=null?mt.neg:NEG,at:mt.startAt||mt.createdAt,mode:mt.mode||"subject"}:null;}
 function snap(){
@@ -1660,10 +1698,10 @@ function home(){
   if(!Q.length)return h+'<div class="panel meta">ডেটাবেস থেকে প্রশ্ন লোড হয়নি বা কোনো প্রশ্ন নেই।</div>';
   h+=topicSortSelect("topicSort",c.topicSort||"default",STU_SORT_OPTS);
   Object.keys(T).forEach(s=>{
-    const gs=Object.keys(T[s]),allT=[];gs.forEach(g=>Object.keys(T[s][g]).forEach(t=>allT.push(t)));
+    const gs=Object.keys(T[s]),allT=[];let subTot=0;gs.forEach(g=>Object.keys(T[s][g]).forEach(t=>{allT.push(t);subTot+=T[s][g][t].length;}));
     const all=allT.every(t=>c.topics[s+"||"+t]),anySel=allT.some(t=>!!c.topics[s+"||"+t]),subMatch=p.filter(x=>x.s===s).length,subVal=(c.subN&&c.subN[s]!==undefined)?c.subN[s]:"",overMax=anySel&&subVal!==""&&(+subVal>subMatch);
     const sk="home||"+s,isOpen=!!(V.subOpen&&V.subOpen[sk]);
-    h+='<div class="panel"><div class="sub" style="flex-wrap:wrap;justify-content:space-between"><div style="display:flex;gap:10px;align-items:center;flex:1;min-width:120px"><input type="checkbox" data-sub="'+esc(s)+'"'+(all?" checked":"")+'><button type="button" class="sub-tog" data-act="sub-tog" data-subkey="'+esc(sk)+'" aria-expanded="'+(isOpen?'true':'false')+'"><span data-notr>'+esc(s)+'</span><span class="sub-arr">'+(isOpen?'▲':'▼')+'</span></button></div><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><small style="color:var(--muted);font-weight:400">মিলেছে '+bn(subMatch)+'টি</small><input type="number" min="1" max="'+subMatch+'" data-subn="'+esc(s)+'" data-max="'+subMatch+'" value="'+esc(subVal)+'" placeholder="অটো" style="width:78px;padding:4px 6px"'+(!anySel?' disabled':'')+'><small data-subwarn="'+esc(s)+'" style="color:var(--bad);font-weight:600;display:'+(overMax?'inline':'none')+'">সর্বোচ্চ '+bn(subMatch)+'টি</small></div></div><div class="sub-body" style="display:'+(isOpen?'block':'none')+'">';
+    h+='<div class="panel"><div class="sub" style="flex-wrap:wrap;justify-content:space-between"><div style="display:flex;gap:10px;align-items:center;flex:1;min-width:120px"><input type="checkbox" data-sub="'+esc(s)+'"'+(all?" checked":"")+'><button type="button" class="sub-tog" data-act="sub-tog" data-subkey="'+esc(sk)+'" aria-expanded="'+(isOpen?'true':'false')+'"><span data-notr>'+esc(s)+'</span> <small style="color:var(--muted);font-weight:400">('+bn(subTot)+'টি প্রশ্ন)</small><span class="sub-arr">'+(isOpen?'▲':'▼')+'</span></button></div><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><small style="color:var(--muted);font-weight:400">মিলেছে '+bn(subMatch)+'টি</small><input type="number" min="1" max="'+subMatch+'" data-subn="'+esc(s)+'" data-max="'+subMatch+'" value="'+esc(subVal)+'" placeholder="অটো" style="width:78px;padding:4px 6px"'+(!anySel?' disabled':'')+'><small data-subwarn="'+esc(s)+'" style="color:var(--bad);font-weight:600;display:'+(overMax?'inline':'none')+'">সর্বোচ্চ '+bn(subMatch)+'টি</small></div></div><div class="sub-body" style="display:'+(isOpen?'block':'none')+'">';
     gs.forEach(g=>{
       if(g!==s)h+=groupHead(s,g,T,null,mFn);
       sortTopics(Object.keys(T[s][g]),t=>T[s][g][t],c.topicSort||"default").forEach(t=>{
@@ -4038,6 +4076,8 @@ app.addEventListener("click",e=>{
   if(act==="favdiff"){V.favDiffFilter=t.dataset.f;return render();}
   if(act==="new-rev"){
     const sc=t.dataset.scope||"fav",k=REV_KEYS[sc],revs=availableRevs(sc),nxt=String((+revs[revs.length-1]||1)+1);
+    const revTitle=sc==="fav"?(S.lang==="en"?"Favorites":"পছন্দের তালিকা"):(S.lang==="en"?"Home":"হোম");
+    if(!confirm(S.lang==="en"?("Create new Revision "+nxt+" for "+revTitle+"?"):(revTitle+"-এর জন্য নতুন Revision "+bn(nxt)+" তৈরি করবেন?")))return;
     S[k.revs]=S[k.revs]||{};S[k.revs][nxt]=S[k.revs][nxt]||{};
     S[k.wr]=S[k.wr]||{};S[k.wr][nxt]=S[k.wr][nxt]||{};
     S[k.st]=S[k.st]||{};S[k.st][nxt]=S[k.st][nxt]||[0,0];
