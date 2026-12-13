@@ -60,7 +60,12 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent)}
 .opt.bad b{background:var(--bad);border-color:var(--bad);color:#fff}
 .opt:disabled{opacity:1}.opt.locked-btn:disabled{opacity:.85;cursor:not-allowed}.opt.locked-btn.sel:disabled{opacity:1}
 .opt i{margin-left:auto;font-style:normal;font-size:13px;color:var(--muted);white-space:nowrap}
-.exp{background:var(--bg);border-radius:10px;padding:8px 12px;font-size:15px;margin-top:6px;white-space:pre-wrap;line-height:1.6}
+.exp{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:15px;margin-top:6px;white-space:pre-wrap;line-height:1.6}
+.exp-ex,.exp-note{margin:6px 0 2px;padding:6px 10px;border-radius:6px;white-space:pre-wrap}
+.exp-ex{border-left:3px solid #7c3aed;background:rgba(124,58,237,.06)}.exp-ex>b{color:#6d28d9}
+.exp-note{border-left:3px solid #0891b2;background:rgba(8,145,178,.06)}.exp-note>b{color:#0e7490}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .exp-ex{border-left-color:#a78bfa;background:rgba(167,139,250,.09)}:root:not([data-theme="light"]) .exp-ex>b{color:#c4b5fd}:root:not([data-theme="light"]) .exp-note{border-left-color:#22d3ee;background:rgba(34,211,238,.09)}:root:not([data-theme="light"]) .exp-note>b{color:#67e8f9}}
+:root[data-theme="dark"] .exp-ex{border-left-color:#a78bfa;background:rgba(167,139,250,.09)}:root[data-theme="dark"] .exp-ex>b{color:#c4b5fd}:root[data-theme="dark"] .exp-note{border-left-color:#22d3ee;background:rgba(34,211,238,.09)}:root[data-theme="dark"] .exp-note>b{color:#67e8f9}
 .bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin:6px 0}.bar i{display:block;height:100%;background:var(--accent)}
 .total{font-size:34px;font-weight:700;margin:2px 0}
 .chips{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 12px}
@@ -1462,7 +1467,29 @@ function parseExplText(raw,qObj){
   const mExp=raw.match(/^(?:Explanation|Exp|ব্যাখ্যা)\s*:\s*([\s\S]*?)(?=(?:^(?:Example\s*\d*|Ex\s*\d*|উদাহরণ\s*[০-৯\d]*|Exceptional Rule|Note|নোট)\s*:|$))/im);
   return {explText:raw,bn:mBn?mBn[1].trim():"",e:mExp?mExp[1].trim():"",ex:qObj?qObj.ex||[]:[],rule:qObj?qObj.rule||null:null};
 }
-const explHtml=raw=>esc(raw).replace(/(^|\u000d?\u000a)((?:প্রশ্ন|অর্থ|ব্যাখ্যা|উদাহরণ(?:\s*[০-৯\d]+)?|নোট|Question|Q|Bangla Meaning|Meaning|Explanation|Exp|Example(?:\s*\d+)?|Ex(?:\s*\d+)?|Exceptional Rule|Note)\s*:)/gim,'$1<b>$2</b>');const expl=q=>'<div class="exp">'+explHtml(composeExplText(q))+'</div>';
+function explHtml(raw){
+  const lines=String(raw==null?"":raw).replace(/\u000d\u000a?/g,"\u000a").split("\u000a");
+  const normRe=/^((?:প্রশ্ন|অর্থ|ব্যাখ্যা|Question|Q|Bangla Meaning|Meaning|Explanation|Exp)\s*:)(.*)$/i;
+  const exRe=/^((?:উদাহরণ(?:\s*[০-৯\d]+)?|Example(?:\s*\d+)?|Ex(?:\s*\d+)?)\s*:)(.*)$/i;
+  const noteRe=/^((?:নোট|Exceptional Rule|Note)\s*:)(.*)$/i;
+  const blocks=[];let cur=null;
+  const push=(tp,ln)=>{if(!cur||cur.tp!==tp){cur={tp,lines:[]};blocks.push(cur);}cur.lines.push(ln);};
+  lines.forEach(ln=>{
+    let m;
+    if(!ln.trim()&&cur&&(cur.tp==="ex"||cur.tp==="note")){cur=null;return;}
+    if((m=exRe.exec(ln))){cur={tp:"ex",lines:["<b>"+esc(m[1])+"</b>"+esc(m[2])]};blocks.push(cur);}
+    else if((m=noteRe.exec(ln))){cur={tp:"note",lines:["<b>"+esc(m[1])+"</b>"+esc(m[2])]};blocks.push(cur);}
+    else if((m=normRe.exec(ln))){push("plain","<b>"+esc(m[1])+"</b>"+esc(m[2]));}
+    else{push(cur?cur.tp:"plain",esc(ln));}
+  });
+  return blocks.map(b=>{
+    const txt=b.lines.join("\u000a");
+    if(b.tp==="ex")return '<div class="exp-ex">'+txt+'</div>';
+    if(b.tp==="note")return '<div class="exp-note">'+txt+'</div>';
+    return '<div>'+txt+'</div>';
+  }).join("");
+}
+const expl=q=>'<div class="exp">'+explHtml(composeExplText(q))+'</div>';
 function rwBadge(qid,isAdminView){
   let targetSt=null;
   if(!isAdminView&&S&&S.st){
@@ -1697,9 +1724,9 @@ function home(){
   h+=topicSortSelect("topicSort",c.topicSort||"default",STU_SORT_OPTS);
   Object.keys(T).forEach(s=>{
     const gs=Object.keys(T[s]),allT=[];let subTot=0;gs.forEach(g=>Object.keys(T[s][g]).forEach(t=>{allT.push(t);subTot+=T[s][g][t].length;}));
-    const all=allT.every(t=>c.topics[s+"||"+t]),anySel=allT.some(t=>!!c.topics[s+"||"+t]),subMatch=p.filter(x=>x.s===s).length,subVal=(c.subN&&c.subN[s]!==undefined)?c.subN[s]:"",overMax=anySel&&subVal!==""&&(+subVal>subMatch);
+    const selCnt=allT.filter(t=>!!c.topics[s+"||"+t]).length,all=allT.every(t=>c.topics[s+"||"+t]),anySel=selCnt>0,subMatch=p.filter(x=>x.s===s).length,subVal=(c.subN&&c.subN[s]!==undefined)?c.subN[s]:"",overMax=anySel&&subVal!==""&&(+subVal>subMatch);
     const sk="home||"+s,isOpen=!!(V.subOpen&&V.subOpen[sk]);
-    h+='<div class="panel"><div class="sub" style="flex-wrap:wrap;justify-content:space-between"><div style="display:flex;gap:10px;align-items:center;flex:1;min-width:120px"><input type="checkbox" data-sub="'+esc(s)+'"'+(all?" checked":"")+'><button type="button" class="sub-tog" data-act="sub-tog" data-subkey="'+esc(sk)+'" aria-expanded="'+(isOpen?'true':'false')+'"><span data-notr>'+esc(s)+'</span> <small style="color:var(--muted);font-weight:400">('+bn(subTot)+'টি প্রশ্ন)</small><span class="sub-arr">'+(isOpen?'▲':'▼')+'</span></button></div><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><small style="color:var(--muted);font-weight:400">মিলেছে '+bn(subMatch)+'টি</small><input type="number" min="1" max="'+subMatch+'" data-subn="'+esc(s)+'" data-max="'+subMatch+'" value="'+esc(subVal)+'" placeholder="অটো" style="width:78px;padding:4px 6px"'+(!anySel?' disabled':'')+'><small data-subwarn="'+esc(s)+'" style="color:var(--bad);font-weight:600;display:'+(overMax?'inline':'none')+'">সর্বোচ্চ '+bn(subMatch)+'টি</small></div></div><div class="sub-body" style="display:'+(isOpen?'block':'none')+'">';
+    h+='<div class="panel"><div class="sub" style="flex-wrap:wrap;justify-content:space-between"><div style="display:flex;gap:10px;align-items:center;flex:1;min-width:120px"><input type="checkbox" data-sub="'+esc(s)+'"'+(all?" checked":"")+'><button type="button" class="sub-tog" data-act="sub-tog" data-subkey="'+esc(sk)+'" aria-expanded="'+(isOpen?'true':'false')+'"><span style="display:flex;flex-direction:column;align-items:flex-start;min-width:0"><span><span data-notr>'+esc(s)+'</span> <small style="color:var(--muted);font-weight:400">('+bn(subTot)+')</small></span>'+(selCnt?'<small style="font-size:12px;color:var(--accent);font-weight:600;line-height:1.2;margin-top:2px">নির্বাচিত '+bn(selCnt)+'</small>':'')+'</span><span class="sub-arr">'+(isOpen?'▲':'▼')+'</span></button></div><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><small style="color:var(--muted);font-weight:400">মিলেছে '+bn(subMatch)+'টি</small><input type="number" min="1" max="'+subMatch+'" data-subn="'+esc(s)+'" data-max="'+subMatch+'" value="'+esc(subVal)+'" placeholder="অটো" style="width:78px;padding:4px 6px"'+(!anySel?' disabled':'')+'><small data-subwarn="'+esc(s)+'" style="color:var(--bad);font-weight:600;display:'+(overMax?'inline':'none')+'">সর্বোচ্চ '+bn(subMatch)+'টি</small></div></div><div class="sub-body" style="display:'+(isOpen?'block':'none')+'">';
     gs.forEach(g=>{
       if(g!==s)h+=groupHead(s,g,T,null,mFn);
       sortTopics(Object.keys(T[s][g]),t=>T[s][g][t],c.topicSort||"default").forEach(t=>{
@@ -1975,21 +2002,40 @@ function renderWeakTopicsHtml(weak,isAdminUser,isMT){
   });
   return h+'</div>';
 }
-function renderTopicProgressTableHtml(stMap,seenMap,onlyAttempted){
-  const T=tree(),rows=[];
-  Object.keys(T).forEach(s=>Object.keys(T[s]).forEach(t=>{
-    const qs=T[s][t];let sn=0,a=0,b=0;qs.forEach(x=>{if(seenMap[x.id])sn++;const st=stMap[x.id];if(st){a+=st[0];b+=st[1];}});
-    if(onlyAttempted&&!(a+b))return;
-    rows.push({s,t,n:qs.length,sn,w:b,att:a+b,pct:qs.length?Math.round(sn/qs.length*100):0,acc:(a+b)?Math.round(a/(a+b)*100):null});
-  }));
-  if(!rows.length)return '<div class="panel meta">এখনো কোনো টপিকে পরীক্ষা দেওয়া হয়নি।</div>';
-  let h='<table><tr><th>টপিক</th><th>দেওয়া</th><th>ভুল</th><th>নির্ভুল</th></tr>',lastS=null;
-  rows.forEach(r=>{
-    if(r.s!==lastS){lastS=r.s;h+='<tr><th colspan="4" style="background:var(--bg);color:var(--ink);text-align:left;padding:6px 10px" data-notr>'+esc(r.s)+'</th></tr>';}
-    const barW=onlyAttempted?(r.acc!=null?r.acc:0):r.pct;
-    h+='<tr><td><span data-notr>'+esc(tlabel(r.t))+'</span><div class="bar" style="height:4px;margin:4px 0 0"><i style="width:'+barW+'%"></i></div></td><td>'+(onlyAttempted?bn(r.att):bn(r.sn)+'/'+bn(r.n))+'</td><td>'+bn(r.w)+'</td><td>'+(r.acc!=null?bn(r.acc)+'%':'–')+'</td></tr>';
+function renderTopicProgressTableHtml(stMap,seenMap,onlyAttempted,scopeKey){
+  const T=groupTree(),cards=[];
+  Object.keys(T).forEach(s=>{
+    const grpBlocks=[];let subN=0,subSn=0,subA=0,subB=0;
+    Object.keys(T[s]).forEach(g=>{
+      const gRows=[];
+      Object.keys(T[s][g]).forEach(t=>{
+        const qs=T[s][g][t];let sn=0,a=0,b=0;qs.forEach(x=>{if(seenMap[x.id])sn++;const st=stMap[x.id];if(st){a+=st[0];b+=st[1];}});
+        if(onlyAttempted&&!(a+b))return;
+        subN+=qs.length;subSn+=sn;subA+=a;subB+=b;
+        gRows.push({t,n:qs.length,sn,w:b,att:a+b,pct:qs.length?Math.round(sn/qs.length*100):0,acc:(a+b)?Math.round(a/(a+b)*100):null});
+      });
+      if(gRows.length)grpBlocks.push({g,rows:gRows});
+    });
+    if(!grpBlocks.length)return;
+    const subAtt=subA+subB,subPct=subN?Math.round(subSn/subN*100):0,subAcc=subAtt?Math.round(subA/subAtt*100):null;
+    cards.push({s,grpBlocks,subN,subSn,subB,subAtt,subPct,subAcc});
   });
-  return h+'</table>';
+  if(!cards.length)return '<div class="panel meta">এখনো কোনো টপিকে পরীক্ষা দেওয়া হয়নি।</div>';
+  let h='';
+  cards.forEach(cd=>{
+    const sk=(scopeKey||"prog")+"||"+cd.s,isOpen=!!(V.subOpen&&V.subOpen[sk]),subBarW=onlyAttempted?(cd.subAcc!=null?cd.subAcc:0):cd.subPct;
+    const sumTxt=(onlyAttempted?('দেওয়া '+bn(cd.subAtt)):('<b>'+bn(cd.subSn)+'</b>/'+bn(cd.subN)))+' · ভুল '+bn(cd.subB)+(cd.subAcc!==null?' · <b>'+bn(cd.subAcc)+'%</b>':'');
+    h+='<div class="panel"><button type="button" class="sub-tog" data-act="sub-tog" data-subkey="'+esc(sk)+'" aria-expanded="'+(isOpen?'true':'false')+'" style="width:100%;flex-wrap:wrap"><span data-notr style="font-weight:700">'+esc(cd.s)+'</span><span class="meta m-0" style="font-size:13px;margin-left:auto">'+sumTxt+'</span><span class="sub-arr" style="margin-left:4px">'+(isOpen?'▲':'▼')+'</span></button><div class="bar" style="height:5px;margin:6px 0 0"><i style="width:'+subBarW+'%"></i></div><div class="sub-body" style="display:'+(isOpen?'block':'none')+';margin-top:8px"><table><tr><th>টপিক</th><th>দেওয়া</th><th>ভুল</th><th>নির্ভুল</th></tr>';
+    cd.grpBlocks.forEach(gb=>{
+      if(gb.g!==cd.s)h+='<tr><th colspan="4" style="background:var(--bg);color:var(--ink);text-align:left;padding:6px 10px" data-notr>'+esc(gb.g)+'</th></tr>';
+      gb.rows.forEach(r=>{
+        const barW=onlyAttempted?(r.acc!=null?r.acc:0):r.pct;
+        h+='<tr><td><span data-notr>'+esc(tlabel(r.t))+'</span><div class="bar" style="height:4px;margin:4px 0 0"><i style="width:'+barW+'%"></i></div></td><td>'+(onlyAttempted?bn(r.att):bn(r.sn)+'/'+bn(r.n))+'</td><td>'+bn(r.w)+'</td><td>'+(r.acc!=null?bn(r.acc)+'%':'–')+'</td></tr>';
+      });
+    });
+    h+='</table></div></div>';
+  });
+  return h;
 }
 function renderOverallProgressBody(opts){
   const seenMap=opts.seenMap||{},wrongMap=opts.wrongMap||{},stMap=opts.stMap||{},isAdmin=!!opts.isAdmin;
@@ -1998,7 +2044,7 @@ function renderOverallProgressBody(opts){
   let h='<div class="panel"><div class="total">'+bn(seen)+' / '+bn(Q.length)+'</div><div class="bar"><i style="width:'+comp+'%"></i></div><div class="meta m-0">প্রশ্ন দেওয়া হয়েছে ('+bn(comp)+'%) · মোট নির্ভুলতা <b>'+bn(acc)+'%</b> · বর্তমানে ভুল <b>'+bn(wrCnt)+'টি</b></div></div>';
   h+=cardBtn(isAdmin?"uwrongopen":"wrongopen",'বর্তমান ভুল প্রশ্ন ('+bn(wrCnt)+'টি)',"ক্লিক করে টপিক অনুযায়ী ভুল প্রশ্ন দেখুন →");
   if(!isAdmin)h+=cardBtn("myreqs","আমার অনুরোধ ও নোটিফিকেশন","পাঠানো প্রস্তাব ও রিস্টোরের অবস্থা (Approved / Rejected) দেখুন →");
-  h+=renderWeakTopicsHtml(weakTopicsFromSt(stMap),isAdmin,false)+'<h2>বিষয় ও টপিকভিত্তিক অগ্রগতি</h2>'+renderTopicProgressTableHtml(stMap,seenMap,false);
+  h+=renderWeakTopicsHtml(weakTopicsFromSt(stMap),isAdmin,false)+'<h2>বিষয় ও টপিকভিত্তিক অগ্রগতি</h2>'+renderTopicProgressTableHtml(stMap,seenMap,false,isAdmin?("uprog_"+(opts.uid||"")+"_ov"):"prog_ov");
   if(!isAdmin)return h+'<p class="meta" style="margin-top:14px">আপনার অগ্রগতি অ্যাকাউন্টে সেভ হচ্ছে।</p><button class="btn alt" id="logout">লগ আউট</button>';
   h+='<div style="margin-top:14px">'+cardBtn("utrash-open","🗑️ ৭ দিনের ট্র্যাশ (Trash)","ছাত্রের ডিলিট করা পরীক্ষা ও মডেল টেস্ট দেখুন বা রিস্টোর করুন →")+'</div><h2>সাধারণ পরীক্ষার ইতিহাস</h2>';
   if(opts.err)h+='<div class="panel" style="color:var(--bad)">লোড হয়নি: <span data-notr>'+esc(opts.err)+'</span></div>';
@@ -2027,7 +2073,7 @@ function renderMTProgressBody(opts){
       h+='<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap"><b data-notr>'+esc(x.name)+'</b><span class="off-badge"><b>'+bn(pct)+'%</b></span></div><div class="bar" style="margin:6px 0"><i style="width:'+pct+'%"></i></div><div class="meta" style="margin:0 0 8px">'+fmt(x.finishedAt||x.at)+' · নম্বর <b>'+bn(r.sc.toFixed(2))+'/'+bn(r.n)+'</b> · সঠিক '+bn(r.c)+' · ভুল '+bn(r.w)+' · স্কিপ '+bn(r.sk)+'</div><div class="btn-row"><button class="btn alt sm" data-act="uexam" data-exid="'+x.id+'">ফলাফল ও প্রশ্ন</button><button class="btn alt sm" data-act="mt-lb" data-mtid="'+x.mtId+'">🏆 মেরিট লিস্ট</button><button class="btn alt sm" data-act="uexdel" data-exid="'+x.id+'" style="color:var(--bad)">🗑️ ট্র্যাশে পাঠান</button></div></div>';
     });
   }
-  return h+'<h2>বিষয়ভিত্তিক মডেল টেস্ট অগ্রগতি</h2>'+renderTopicProgressTableHtml(mtP.prog.st,mtP.prog.seen,true);
+  return h+'<h2>বিষয়ভিত্তিক মডেল টেস্ট অগ্রগতি</h2>'+renderTopicProgressTableHtml(mtP.prog.st,mtP.prog.seen,true,isAdmin?("uprog_"+(opts.uid||"")+"_mt"):"prog_mt");
 }
 function prog(){
   const pTab=V.progTab||"overall";
@@ -3490,7 +3536,7 @@ function usrDetail(){
   const st=stOf(u),live=isLive(u),pTab=V.usrProgTab||"overall";
   let h=backBtn("usrback","সব ব্যবহারকারী")+'<h1 style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span data-notr>'+esc(userName(u))+'</span><span id="usr-live-badge">'+(live?'<span class="live-badge"><i class="live-dot"></i> লাইভ</span>':'')+'</span></h1>';
   h+=chipsHtml([["overall","📊 সামগ্রিক অগ্রগতি"],["mt","🏆 মডেল টেস্ট অগ্রগতি"]],"uprogtab","upt",pTab);
-  return h+(pTab==="mt"?renderMTProgressBody({mtItems:V.uatt.mtItems,loading:V.uatt.mtLoading,err:V.uatt.err,isAdmin:true}):renderOverallProgressBody({seenMap:st.seen,wrongMap:st.wrong,stMap:st.st,regItems:V.uatt.items,hasMore:V.uatt.hasMore,loading:V.uatt.loading,err:V.uatt.err,isAdmin:true,uid:u.uid}));
+  return h+(pTab==="mt"?renderMTProgressBody({mtItems:V.uatt.mtItems,loading:V.uatt.mtLoading,err:V.uatt.err,isAdmin:true,uid:u.uid}):renderOverallProgressBody({seenMap:st.seen,wrongMap:st.wrong,stMap:st.st,regItems:V.uatt.items,hasMore:V.uatt.hasMore,loading:V.uatt.loading,err:V.uatt.err,isAdmin:true,uid:u.uid}));
 }
 function currentAdminWrongList(){
   const u=(V.usrList||[]).find(x=>x.uid===V.usrSel);if(!u)return [];
