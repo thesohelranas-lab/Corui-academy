@@ -84,6 +84,8 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent)}
 .sugg-list.open{display:block}
 .sugg-item{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:9px 12px;font:inherit;font-size:15px;color:var(--ink);cursor:pointer}
 .sugg-item:last-child{border-bottom:0}.sugg-item:hover,.sugg-item:focus{background:var(--bg)}.sugg-item small{color:var(--muted);font-size:13px;white-space:nowrap}
+.modal-bg{position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.48);display:flex;align-items:center;justify-content:center;padding:16px}
+.modal-card{width:100%;max-width:420px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;box-shadow:0 12px 32px rgba(0,0,0,.25)}
 .timer-pill{font-size:15px;font-weight:700;padding:3px 10px;border-radius:999px;background:var(--bg);border:1.5px solid var(--line);white-space:nowrap}
 table{width:100%;border-collapse:collapse;background:var(--surface);border:1px solid var(--line);font-size:15px}
 th,td{padding:8px 6px;text-align:center;border-bottom:1px solid var(--line)}th{font-weight:600;color:var(--muted);font-size:14px}td:first-child,th:first-child{text-align:left;padding-left:10px}
@@ -150,7 +152,7 @@ const freshTrash=()=>({items:[],loading:false,loaded:false,err:""});
 const freshUserAtt=()=>({uid:"",items:[],mtItems:[],mtLoaded:false,mtLoading:false,trashed:[],lastDoc:null,hasMore:false,loading:false,loaded:false,err:"",trashLoaded:false,trashLoading:false});
 const freshMtAtt=()=>({items:[],loading:false,loaded:false,err:"",showN:MT_PAGE});
 const freshHist=()=>({items:[],trash:[],hasMore:false,loading:false,loaded:false,trashLoaded:false,trashLoading:false,err:"",batchCursor:null,legacyCursor:null,batchDone:false,legacyDone:false,mode:"active",folder:null,q:"",conflict:null,busy:false});
-const freshMTForm=()=>({custom:{},picked:{},exUsed:true,selTopics:{},customAuto:{},status:"active",pickDiff:"",mode:"subject",order:"rand"});
+const freshMTForm=()=>({custom:{},picked:{},exUsed:true,lockOpt:true,selTopics:{},customAuto:{},status:"active",pickDiff:"",mode:"subject",order:"rand"});
 const freshV=()=>({
   tab:"home",screen:null,cfg:Object.assign({},DEFAULT_CFG,{topics:{},subN:{},favSubN:{}}),
   ex:null,exPaused:false,list:null,title:"",filter:"all",favDiffFilter:"fav",lsel:{},draft:{},rev:{},pickRev:{},
@@ -1554,20 +1556,10 @@ function printExamPdf(ex,withAns){
   document.body.appendChild(fr);const doc=fr.contentDocument||fr.contentWindow.document;doc.open();doc.write(html);doc.close();
   fr.onload=()=>{setTimeout(()=>{try{fr.contentWindow.focus();fr.contentWindow.print();}catch(e){const w=window.open("","_blank");if(w){w.document.write(html);w.document.close();w.print();}}},350);};
 }
-function exportExamPptx(ex){
-  if(!ex)return;
-  if(typeof PptxGenJS==="undefined"){alert(S.lang==="en"?"Slide library failed to load. Please check internet and reload.":"স্লাইড লাইব্রেরি লোড হয়নি। দয়া করে ইন্টারনেট সংযোগ চেক করে পেজ রিলোড দিন।");return;}
-  const qs=ex.ids.map(id=>BY[id]).filter(Boolean),L=optL();
+function runExportPptx(ex,fontSize,sortById){
+  let qs=ex.ids.map(id=>BY[id]).filter(Boolean);const L=optL();
   if(!qs.length){alert(S.lang==="bn"?"কোনো প্রশ্ন পাওয়া যায়নি।":"No questions found.");return;}
-  let maxLines=0;
-  for(let i=0;i<qs.length;i+=2){
-    let ln=0;qs.slice(i,i+2).forEach((q,pi)=>{if(pi>0)ln+=1;ln+=Math.max(1,Math.ceil(((q.q||"").length+22)/56));(q.o||[]).forEach(o=>{ln+=Math.max(1,Math.ceil(((o||"").length+4)/56));});});
-    if(ln>maxLines)maxLines=ln;
-  }
-  const autoSz=maxLines<=11?28:(maxLines<=14?25:(maxLines<=17?22:20));
-  const szIn=prompt(S.lang==="en"?("Slide MCQ font size (recommended: "+autoSz+", range 14–40):"):("স্লাইডের MCQ ফন্ট সাইজ লিখুন (অটো সুপারিশ: "+autoSz+", সীমা ১৪–৪০):"),String(autoSz));
-  if(szIn===null)return;
-  const fontSize=Math.min(40,Math.max(14,+szIn||autoSz));
+  if(sortById)qs=qs.slice().sort((a,b)=>(subjRank(a.s)-subjRank(b.s))||COLL.compare(a.s||"",b.s||"")||COLL.compare(String(a.id||""),String(b.id||"")));
   const pptx=new PptxGenJS();pptx.layout="LAYOUT_WIDE";pptx.title=ex.name||"Corui Academy";
   const canRichNotes=typeof JSZip!=="undefined"&&typeof pptx.write==="function",notesList=[];
   const xmlEsc=s=>String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&apos;");
@@ -1588,7 +1580,7 @@ function exportExamPptx(ex){
       const rawExp=composeExplText(q).replace(/^(?:Question-|Q:|প্রশ্ন:)\s*\([^\r\n]*\)\r?\n?/i,"").trim();
       noteParts.push("("+q.id+" - "+tlabel(q.t)+")\nAnswer: "+L[q.a]+(rawExp?"\n"+rawExp:""));
     });
-    slide.addText(runs,{shape:pptx.ShapeType.rect,x:0.4,y:0.3,w:12.53,h:6.9,fill:{color:"FFFFFF"},line:{color:"E0E4EE",pt:1},valign:"top",margin:[14,18,14,18],fontFace:"Times New Roman",fontSize,bold:false,paraSpaceAfter:2,fit:"resize"});
+    slide.addText(runs,{shape:pptx.ShapeType.rect,x:0.4,y:0.3,w:12.53,h:6.9,fill:{color:"FFFFFF"},line:{color:"E0E4EE",pt:1},valign:"top",margin:[14,18,14,18],fontFace:"Segoe UI",fontSize,bold:false,paraSpaceAfter:2,fit:"resize"});
     const fullNote=noteParts.join("\n\n--------------------------------\n\n");
     notesList.push(fullNote);
     slide.addNotes(canRichNotes?("__CORUI_NOTE_"+(notesList.length-1)+"__"):fullNote);
@@ -1610,6 +1602,38 @@ function exportExamPptx(ex){
   }).then(outBlob=>{
     const a=document.createElement("a");a.href=URL.createObjectURL(outBlob);a.download=fname;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
   }).catch(err=>alert((S.lang==="en"?"Slide download failed: ":"স্লাইড ডাউনলোড হয়নি: ")+err.message));
+}
+function exportExamPptx(ex){
+  if(!ex)return;
+  if(typeof PptxGenJS==="undefined"){alert(S.lang==="en"?"Slide library failed to load. Please check internet and reload.":"স্লাইড লাইব্রেরি লোড হয়নি। দয়া করে ইন্টারনেট সংযোগ চেক করে পেজ রিলোড দিন।");return;}
+  const qs=ex.ids.map(id=>BY[id]).filter(Boolean);
+  if(!qs.length){alert(S.lang==="bn"?"কোনো প্রশ্ন পাওয়া যায়নি।":"No questions found.");return;}
+  let maxLines=0;
+  for(let i=0;i<qs.length;i+=2){
+    let ln=0;qs.slice(i,i+2).forEach((q,pi)=>{if(pi>0)ln+=1;ln+=Math.max(1,Math.ceil(((q.q||"").length+22)/56));(q.o||[]).forEach(o=>{ln+=Math.max(1,Math.ceil(((o||"").length+4)/56));});});
+    if(ln>maxLines)maxLines=ln;
+  }
+  const autoSz=maxLines<=11?28:(maxLines<=14?25:(maxLines<=17?22:20)),isEn=(S.lang||"en")==="en";
+  const old=document.getElementById("pptx-modal");if(old)old.remove();
+  const modal=document.createElement("div");modal.id="pptx-modal";modal.className="modal-bg";modal.setAttribute("data-notr","");
+  modal.innerHTML='<div class="modal-card"><h3 class="mt-0" style="color:var(--ink)">'+(isEn?"📊 Slide Download Settings":"📊 Slide ডাউনলোড সেটিংস")+'</h3><div class="meta mb-10"><b data-notr>'+esc(ex.name||"Corui Slides")+'</b> · '+bn(qs.length)+(isEn?" Questions":"টি প্রশ্ন")+'</div><div class="row"><label>'+(isEn?("MCQ Font Size (Auto: "+autoSz+", 14–40)"):("MCQ ফন্ট সাইজ (অটো: "+bn(autoSz)+", ১৪–৪০)"))+'</label><input type="number" id="pptx-fsz" min="14" max="40" value="'+autoSz+'" style="width:82px"></div><div style="margin:10px 0"><div class="meta mb-6" style="color:var(--ink);font-weight:600">'+(isEn?"Question Serial:":"প্রশ্নের সিরিয়াল:")+'</div><label class="opt-edit-row active" id="pptx_sr_0" style="cursor:pointer"><input type="radio" name="pptx_sr" value="exam" checked><span>'+(isEn?"Current Exam Serial (Default)":"পরীক্ষার বর্তমান সিরিয়াল (ডিফল্ট)")+'</span></label><label class="opt-edit-row" id="pptx_sr_1" style="cursor:pointer"><input type="radio" name="pptx_sr" value="id"><span>'+(isEn?"By Question ID (B1, B2… → E1, E2…)":"Question ID অনুযায়ী (B1, B2… → E1, E2…)")+'</span></label></div><div class="btn-row"><button type="button" class="btn sm" id="pptx-go">'+(isEn?"📊 Download":"📊 ডাউনলোড")+'</button><button type="button" class="btn alt sm" id="pptx-cancel">'+(isEn?"Cancel":"বাতিল")+'</button></div></div>';
+  document.body.appendChild(modal);
+  const fEl=document.getElementById("pptx-fsz");if(fEl){fEl.focus();fEl.select();}
+  modal.addEventListener("change",ev=>{
+    if(ev.target.name==="pptx_sr"){
+      const r0=document.getElementById("pptx_sr_0"),r1=document.getElementById("pptx_sr_1");
+      if(r0)r0.classList.toggle("active",ev.target.value==="exam");
+      if(r1)r1.classList.toggle("active",ev.target.value==="id");
+    }
+  });
+  const close=()=>{modal.remove();};
+  modal.addEventListener("click",ev=>{if(ev.target===modal||ev.target.id==="pptx-cancel")close();});
+  modal.addEventListener("keydown",ev=>{if(ev.key==="Escape")close();else if(ev.key==="Enter"){ev.preventDefault();document.getElementById("pptx-go").click();}});
+  document.getElementById("pptx-go").addEventListener("click",()=>{
+    const fsz=Math.min(40,Math.max(14,+(document.getElementById("pptx-fsz").value)||autoSz));
+    const sr=(modal.querySelector("input[name='pptx_sr']:checked")||{}).value==="id";
+    close();runExportPptx(ex,fsz,sr);
+  });
 }
 function mtAsExamObj(mt){return mt?{id:mt.id,name:mt.title,ids:mtOrderIds((mt.qids||[]).filter(id=>!!BY[id]),mt.mode||"subject",mt.order||"serial",mt.subjOrder),dur:mt.dur,neg:mt.neg!=null?mt.neg:NEG,at:mt.startAt||mt.createdAt,mode:mt.mode||"subject"}:null;}
 function snap(){
@@ -2153,11 +2177,19 @@ function myReqsView(){
   });
   return h;
 }
-function reqTopicOpts(sVal,curT){
+function groupedTopicOpts(sVal,curT){
   const list=[];masterTopics().forEach(mt=>{if(mt.s===sVal&&!list.includes(mt.t))list.push(mt.t);});
-  if(curT&&!list.includes(curT))list.unshift(curT);
-  return list.map(t=>'<option value="'+esc(t)+'"'+(t===curT?' selected':'')+'>'+esc(tlabel(t))+'</option>').join("");
+  let h="";
+  if(curT&&!list.includes(curT))h+='<option value="'+esc(curT)+'" selected>'+esc(tlabel(curT))+'</option>';
+  const grpOrder=[],byGrp={};
+  list.forEach(t=>{const g=gname({s:sVal,t});if(!byGrp[g]){byGrp[g]=[];grpOrder.push(g);}byGrp[g].push(t);});
+  grpOrder.forEach(g=>{
+    const opts=byGrp[g].map(t=>'<option value="'+esc(t)+'"'+(t===curT?' selected':'')+'>'+esc(tlabel(t))+'</option>').join("");
+    h+=(g!==sVal)?('<optgroup label="'+esc(g)+'">'+opts+'</optgroup>'):opts;
+  });
+  return h;
 }
+const reqTopicOpts=(sVal,curT)=>groupedTopicOpts(sVal,curT);
 function syncReqExpTopic(sVal,tVal){
   const expEl=document.getElementById("r_exp");if(!expEl||!tVal)return;
   const hdr=(isEnglishSubj(sVal)?"Q: (":"প্রশ্ন: (")+tlabel(tVal)+")";
@@ -2881,14 +2913,7 @@ function showSugg(kind,filter){
   box.classList.add("open");
 }
 const closeSuggs=()=>document.querySelectorAll(".sugg-list.open").forEach(el=>el.classList.remove("open"));
-function admTopicOpts(sVal,curT){
-  const list=[];masterTopics().forEach(mt=>{if(mt.s===sVal&&!list.includes(mt.t))list.push(mt.t);});
-  let hasCur=false;
-  let h=list.map(t=>{if(t===curT)hasCur=true;return '<option value="'+esc(t)+'"'+(t===curT?' selected':'')+'>'+esc(tlabel(t))+'</option>';}).join("");
-  if(curT&&!hasCur){h='<option value="'+esc(curT)+'" selected>'+esc(tlabel(curT))+'</option>'+h;}
-  h+='<option value="__new__">+ নতুন টপিক যোগ করুন...</option>';
-  return h;
-}
+const admTopicOpts=(sVal,curT)=>groupedTopicOpts(sVal,curT)+'<option value="__new__">+ নতুন টপিক যোগ করুন...</option>';
 function syncAdminExpTopic(sVal,tVal){
   const expEl=document.getElementById("a_exp");if(!expEl)return;
   const cleanT=tlabel(tVal||"");if(!cleanT)return;
