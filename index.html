@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#2F5BEA">
+<meta name="theme-color" id="meta-tc" content="#121212">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -14,7 +14,7 @@
 :root{--bg:#F3F5F9;--surface:#fff;--ink:#1B2340;--muted:#5B6485;--line:#DCE1EE;--accent:#2F5BEA;--accent-ink:#fff;--ok:#1E8E5A;--okbg:#E3F4EC;--bad:#C93C3C;--badbg:#FBE7E7;--warn:#B76E00;--warnbg:#FFF4E0;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121212;--surface:#1e1e1e;--ink:#ededed;--muted:#9e9e9e;--line:#3a3a3a;--accent:#d4d4d4;--accent-ink:#121212;--ok:#6fcf97;--okbg:#1d2a24;--bad:#ff8a8a;--badbg:#2a1d1d;--warn:#F5B841;--warnbg:#332612}}
 :root[data-theme="dark"]{--bg:#121212;--surface:#1e1e1e;--ink:#ededed;--muted:#9e9e9e;--line:#3a3a3a;--accent:#d4d4d4;--accent-ink:#121212;--ok:#6fcf97;--okbg:#1d2a24;--bad:#ff8a8a;--badbg:#2a1d1d;--warn:#F5B841;--warnbg:#332612}
-*{box-sizing:border-box}html,body{margin:0;height:100%}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg)}
 body{background:var(--bg);color:var(--ink);font-family:"Inter","Noto Sans Bengali","Hind Siliguri",system-ui,-apple-system,"Segoe UI",sans-serif;font-size:17px;font-variant-ligatures:common-ligatures;text-rendering:optimizeLegibility;-webkit-text-size-adjust:100%;line-height:1.55;display:flex;flex-direction:column}
 main{flex:1;overflow-y:auto;padding:16px 16px 24px;max-width:600px;width:100%;margin:0 auto}
 h1{font-size:22px;margin:4px 0 12px;font-weight:700}h2{font-size:17px;margin:18px 0 8px;font-weight:700}h3{font-size:16px;margin:14px 0 8px;font-weight:600;color:var(--muted)}
@@ -220,7 +220,17 @@ function applyCfgFromState(){
   if(!V.cfg.favRevId)V.cfg.favRevId="1";if(!V.cfg.homeRevId)V.cfg.homeRevId="1";
   if(V.cfg.favPool==="round")V.cfg.favPool="new";if(V.cfg.pool==="round")V.cfg.pool="new";
 }
-function applyTheme(){const t=S.theme||"auto";if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t);else document.documentElement.removeAttribute("data-theme");}
+function applyTheme(){
+  const t=S.theme||"auto";
+  if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t);
+  else document.documentElement.removeAttribute("data-theme");
+  const isDk=t==="dark"||(t==="auto"&&window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches);
+  document.documentElement.style.colorScheme=isDk?"dark":"light";
+  const mc=document.getElementById("meta-tc");
+  if(mc)mc.setAttribute("content",isDk?"#121212":"#F3F5F9");
+}
+applyTheme();
+if(window.matchMedia)try{window.matchMedia("(prefers-color-scheme:dark)").addEventListener("change",applyTheme);}catch(e){}
 const gv=id=>{const el=document.getElementById(id);return el?el.value.trim():"";};
 const mkFP=seg=>new firebase.firestore.FieldPath(...seg);
 const daysLeft=exp=>Math.max(0,Math.ceil(((exp||0)-Date.now())/864e5));
