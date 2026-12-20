@@ -4,6 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" id="meta-tc" content="#121212">
+<script>
+  (function(){
+    try{
+      var t = localStorage.getItem("corui_theme") || "auto";
+      var isDk = t === "dark" || (t === "auto" && window.matchMedia && window.matchMedia("(prefers-color-scheme:dark)").matches);
+      if(t === "dark" || t === "light") document.documentElement.setAttribute("data-theme", t);
+      document.documentElement.style.colorScheme = isDk ? "dark" : "light";
+      var mc = document.getElementById("meta-tc");
+      if(mc) mc.setAttribute("content", isDk ? "#121212" : "#F3F5F9");
+    }catch(e){}
+  })();
+</script>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -222,6 +234,7 @@ function applyCfgFromState(){
 }
 function applyTheme(){
   const t=S.theme||"auto";
+  try{localStorage.setItem("corui_theme", t);}catch(e){}
   if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t);
   else document.documentElement.removeAttribute("data-theme");
   const isDk=t==="dark"||(t==="auto"&&window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches);
@@ -341,7 +354,9 @@ function loadStateCache(u){
       try{localStorage.removeItem(cacheKey(u));}catch(e){}
     }
     if(!p||!p.state)return false;
-    S=normalize(p.state);applyFavQueueToState(S,u);applyCfgFromState();applyTheme();
+    S=normalize(p.state);
+    try{var lt=localStorage.getItem("corui_theme");if(lt)S.theme=lt;}catch(e){}
+    applyFavQueueToState(S,u);applyCfgFromState();applyTheme();
     if(Array.isArray(p.attCache)&&p.attCache.length&&!V.att.loaded){
       V.att.items=p.attCache.filter(x=>x&&!x.mtId&&!x.deletedAt&&!x.mtTrashedAt);
       V.mtAtt.items=p.attCache.filter(x=>x&&!!x.mtId&&!x.deletedAt&&!x.mtTrashedAt);
