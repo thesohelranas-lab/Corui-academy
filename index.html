@@ -7,18 +7,12 @@
 <script>
   (function(){
     try{
-      var t = localStorage.getItem("corui_theme");
-      if(t === "light") {
-        document.documentElement.setAttribute("data-theme", "light");
-        document.documentElement.style.colorScheme = "light";
-        var m = document.getElementById("app-tc");
-        if(m) m.setAttribute("content", "#F3F5F9");
-      } else {
-        document.documentElement.setAttribute("data-theme", "dark");
-        document.documentElement.style.colorScheme = "dark";
-        var m = document.getElementById("app-tc");
-        if(m) m.setAttribute("content", "#121212");
-      }
+      var t = localStorage.getItem("corui_theme") || "auto";
+      var isDk = t === "dark" || (t === "auto" && window.matchMedia && window.matchMedia("(prefers-color-scheme:dark)").matches);
+      if(t === "dark" || t === "light") document.documentElement.setAttribute("data-theme", t);
+      document.documentElement.style.colorScheme = isDk ? "dark" : "light";
+      var mc = document.getElementById("meta-tc");
+      if(mc) mc.setAttribute("content", isDk ? "#121212" : "#F3F5F9");
     }catch(e){}
   })();
 </script>
