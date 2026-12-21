@@ -138,10 +138,19 @@ button,input,select,textarea{font-family:inherit;font-variant-ligatures:common-l
 .df-del{background:rgba(201,60,60,.28);text-decoration:line-through;border-radius:3px}.df-add{background:rgba(30,142,90,.30);font-weight:600;border-radius:3px}
 .df-stale{background:var(--warnbg);border:1.5px solid var(--warn);border-radius:10px;padding:8px 10px;margin:8px 0;font-size:14px}
 .df-danger{background:var(--badbg);border:1.5px solid var(--bad);border-radius:10px;padding:8px 10px;margin:8px 0;font-size:14px}
+nav:empty{display:none}
+.boot-wrap{min-height:calc(100vh - 48px);min-height:calc(100dvh - 48px);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px 16px}
+.boot-logo{width:72px;height:72px;border-radius:20px;background:var(--surface);border:1px solid var(--line);display:grid;place-items:center;box-shadow:0 8px 24px rgba(0,0,0,.08);margin-bottom:14px}
+.boot-logo img{width:50px;height:50px;border-radius:12px;display:block}
+.boot-title{font-size:21px;font-weight:700;color:var(--ink);margin:0 0 14px;letter-spacing:-.2px}
+.boot-bar{width:150px;height:4px;background:var(--line);border-radius:999px;overflow:hidden;margin:0 auto 10px}
+.boot-bar i{display:block;width:45%;height:100%;background:var(--accent);border-radius:999px;animation:bslide 1.1s ease-in-out infinite}
+@keyframes bslide{0%{transform:translateX(-110%)}100%{transform:translateX(260%)}}
+.boot-msg{font-size:14px;color:var(--muted);margin:0}
 </style>
 </head>
 <body>
-<main id="app"></main>
+<main id="app">   <div class="boot-wrap">     <div class="boot-logo"><img src="icon-192.png" alt="Corui Academy" onerror="this.style.display='none'"></div>     <div class="boot-title">Corui Academy</div>     <div class="boot-bar"><i></i></div>     <p class="boot-msg">Loading…</p>   </div> </main>
 <nav id="nav"></nav>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
@@ -1230,7 +1239,7 @@ function boot(){
     if(!user){UID=null;DB=null;ADMIN=false;booted=true;render();return;}
     UID=user.uid;DB=firebase.firestore();ADMIN=(user.email||"").toLowerCase()===ADMIN_EMAIL.toLowerCase();
     loadStateCache(UID);
-    booted=false;render();
+    V.bootMsg="প্রশ্ন ও অগ্রগতি সিঙ্ক হচ্ছে…";booted=false;render();
     startPresence();
     if(ADMIN){watchPendingReqs();watchMTRestoreReqs();}else{watchMyNotifications();}
     logUsage("session_start");
@@ -4311,7 +4320,7 @@ const TR_PAIRS=[
   ["আরও দেখুন","Show more"],
   ["আরও লোড করুন","Load more"],
   ["কম দেখুন","Show less"],
-  ["লোড হচ্ছে…","Loading…"],
+  ["লোড হচ্ছে…","Loading…"],   ["প্রশ্ন ও অগ্রগতি সিঙ্ক হচ্ছে…","Syncing questions & progress…"],
   ["লোড হয়নি:","Failed to load:"],
   ["রিফ্রেশ","Refresh"],
   ["সাজানো","Sort"],
@@ -4399,7 +4408,7 @@ let _lastV="";
 function render(){
   document.documentElement.lang=(S.lang==="bn")?"bn":"en";
   const s=V.screen,y=app.scrollTop;
-  if(!booted){stopExamTimer();document.getElementById("nav").innerHTML="";app.innerHTML='<p class="meta">লোড হচ্ছে…</p>';trDom(app);return;}
+  if(!booted){stopExamTimer();document.getElementById("nav").innerHTML="";app.innerHTML='<div class="boot-wrap"><div class="boot-logo"><img src="icon-192.png" alt="Corui Academy" onerror="this.style.display=\'none\'"></div><div class="boot-title" data-notr>Corui Academy</div><div class="boot-bar"><i></i></div><p class="boot-msg">'+esc(V.bootMsg||"লোড হচ্ছে…")+'</p></div>';trDom(app);return;}
   if(!UID){stopExamTimer();document.getElementById("nav").innerHTML="";app.innerHTML=authScreen();trDom(app);return;}
   let html;
   if(V.edit&&ADMIN)html=editForm();
