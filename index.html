@@ -1691,8 +1691,10 @@ function rwBadge(qid,isAdminView){
   if(!targetSt)return "";
   const stArr=targetSt[qid],rCnt=stArr?stArr[0]:0,wCnt=stArr?stArr[1]:0;
   if(!rCnt&&!wCnt)return "";
+  const isHighW=(wCnt-rCnt)>=3;
+  const stStyle=isHighW?'background:var(--badbg);color:var(--bad);font-weight:700;border:1.5px solid var(--bad)':'background:var(--bg);color:var(--ink);font-weight:700;border:1px solid var(--line)';
   const titleTxt=isAdminView?"ছাত্রের সঠিক ও ভুলের আজীবন হিসাব":"আপনার সঠিক ও ভুলের আজীবন হিসাব";
-  return '<span style="background:var(--bg);color:var(--ink);font-weight:700;border:1px solid var(--line);border-radius:999px;padding:1px 7px" title="'+titleTxt+'">R'+bn(rCnt)+'-w'+bn(wCnt)+'</span>';
+  return '<span style="'+stStyle+';border-radius:999px;padding:1px 7px" title="'+titleTxt+'">R'+bn(rCnt)+'-w'+bn(wCnt)+'</span>';
 }
 function card(q,sel,extraTags,isAdminView,forceExp){
   if(!q)return '';
