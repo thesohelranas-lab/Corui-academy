@@ -4640,6 +4640,12 @@ app.addEventListener("click",e=>{
     const k=t.dataset.sugg,val=t.dataset.val;
     if(k==="i"){const el=document.getElementById("a_i");if(el)el.value=val;}
     else if(k==="ay"){const el=document.getElementById("a_y");if(el)el.value=val;}
+    else if(k==="homeinst"){const el=document.getElementById("home_src_inst");if(el)el.value=val;V.cfg.inst=val;V.cfg.unit="";V.cfg.sess="";savePrefs(false);render();return;}
+    else if(k==="homeunit"){const el=document.getElementById("home_src_unit");if(el)el.value=val;V.cfg.unit=(val==="ইউনিট নেই"?"__none":val);V.cfg.sess="";savePrefs(false);render();return;}
+    else if(k==="homesess"){const el=document.getElementById("home_src_sess");if(el)el.value=val;V.cfg.sess=val;savePrefs(false);render();return;}
+    else if(k==="mtinst"){const el=document.getElementById("mt_pick_inst_inp");if(el)el.value=val;V.mtForm.pickInst=(val==="উৎস নেই"?"__none":val);V.mtForm.pickUnit="";V.mtForm.pickSess="";render();return;}
+    else if(k==="mtunit"){const el=document.getElementById("mt_pick_unit_inp");if(el)el.value=val;V.mtForm.pickUnit=(val==="ইউনিট নেই"?"__none":val);V.mtForm.pickSess="";render();return;}
+    else if(k==="mtsess"){const el=document.getElementById("mt_pick_sess_inp");if(el)el.value=val;V.mtForm.pickSess=val;render();return;}
     else if(k==="ag"){const el=document.getElementById("a_g_custom");if(el)el.value=val;}
     else if(k==="tls"){const el=document.getElementById("tl_s");if(el)el.value=val;}
     else if(k==="tlg"){const el=document.getElementById("tl_g");if(el)el.value=val;}
