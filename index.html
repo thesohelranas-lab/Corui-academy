@@ -123,7 +123,12 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 input[type=email],input[type=password],input[type=text],textarea{font:inherit;color:var(--ink);background:var(--bg);border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;width:100%}
 input[type=text]{margin-bottom:4px}
 button,input,select,textarea{font-family:inherit;font-variant-ligatures:common-ligatures}
-.q,.opt span,.exp{overflow-wrap:break-word;word-break:normal}.q u{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1.5px}
+.q,.opt span,.exp{overflow-wrap:break-word;word-break:normal}.q u,.exp u,.opt u{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1.5px}
+sup{font-size:0.75em;line-height:0;position:relative;vertical-align:baseline;top:-0.45em}
+sub{font-size:0.75em;line-height:0;position:relative;vertical-align:baseline;bottom:-0.25em}
+.frac{display:inline-flex;flex-direction:column;vertical-align:middle;text-align:center;font-size:0.85em;line-height:1;margin:0 2px;padding:0 1px}
+.frac>span:first-child{border-bottom:1.5px solid currentColor;padding-bottom:1px}
+.frac>span:last-child{padding-top:1px}
 .opts-4{grid-template-columns:repeat(4,1fr)}.opts-2{grid-template-columns:1fr 1fr}.opts-1{grid-template-columns:1fr}
 @media (max-width:520px){.opts-4{grid-template-columns:1fr 1fr}.opts-2{grid-template-columns:1fr}}.opts-grid{gap:0 10px}
 .opt.skipok{background:#fff3b0;border-color:#e0b000;color:#222}.opt.skipok b{background:#e0b000;border-color:#e0b000;color:#222}
@@ -218,9 +223,14 @@ const freshV=()=>({
 let V=freshV();
 
 const esc=s=>String(s==null?"":s).replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
-const stripU=s=>String(s==null?"":s).replace(/<\/?u>/gi,"");
-const stripMarkup=s=>String(s==null?"":s).replace(/<\/?(?:u|mark)>/gi,"").replace(/==([^=\n]+)==/g,"$1");
-const qHtml=s=>esc(s).replace(/&lt;u&gt;([\s\S]*?)&lt;\/u&gt;/gi,"<u>$1</u>");
+const stripU=s=>String(s==null?"":s).replace(/<\/?(?:u|mark|sup|sub|span)[^>]*>/gi,"");
+const stripMarkup=s=>String(s==null?"":s).replace(/<\/?(?:u|mark|sup|sub|span)[^>]*>/gi,"").replace(/==([^=\n]+)==/g,"$1").replace(/\[([^\/\[\]\n]+)\/([^\/\[\]\n]+)\]/g,"$1/$2");
+function qHtml(s){
+  return esc(s)
+    .replace(/&lt;(\/?(?:u|mark|sup|sub))&gt;/gi,"<$1>")
+    .replace(/&lt;span\s+class=&quot;frac&quot;&gt;&lt;span&gt;([\s\S]*?)&lt;\/span&gt;&lt;span&gt;([\s\S]*?)&lt;\/span&gt;&lt;\/span&gt;/gi,'<span class="frac"><span>$1</span><span>$2</span></span>')
+    .replace(/\[([\w\u0980-\u09FF\s\+\-\*\(\)\.]+)\/([\w\u0980-\u09FF\s\+\-\*\(\)\.]+)\]/g,'<span class="frac"><span>$1</span><span>$2</span></span>');
+}
 function hs(s){let n=5381;for(let j=0;j<s.length;j++)n=((n<<5)+n+s.charCodeAt(j))|0;return "q"+(n>>>0).toString(36);}
 const normKey=s=>String(s||"").toLowerCase().replace(/\s+/g," ").trim();
 const simKey=s=>stripU(s).toLowerCase().replace(/['"“”‘’`]/g,"").replace(/[_.…\-—]{2,}/g," _ ").replace(/(^|\s)_+(\s|$)/g," _ ").replace(/[?!.,;:()\[\]{}\/\\—\-\u0964]/g," ").replace(/\s+/g," ").trim();
@@ -1656,7 +1666,7 @@ function parseExplText(raw,qObj){
   const mExp=raw.match(/^(?:Explanation|Exp|ব্যাখ্যা)\s*:\s*([\s\S]*?)(?=(?:^(?:Example\s*\d*|Ex\s*\d*|উদাহরণ\s*[০-৯\d]*|Exceptional Rule|Note|নোট)\s*:|$))/im);
   return {explText:raw,bn:mBn?mBn[1].trim():"",e:mExp?mExp[1].trim():"",ex:qObj?qObj.ex||[]:[],rule:qObj?qObj.rule||null:null};
 }
-const formatInlineMarkup=s=>esc(s).replace(/&lt;u&gt;([\s\S]*?)&lt;\/u&gt;/gi,"<u>$1</u>").replace(/&lt;mark&gt;([\s\S]*?)&lt;\/mark&gt;/gi,"<mark>$1</mark>").replace(/==([^\n=][\s\S]*?[^\n=]|[^\n=])==/g,"<mark>$1</mark>");
+const formatInlineMarkup=s=>qHtml(s).replace(/==([^\n=][\s\S]*?[^\n=]|[^\n=])==/g,"<mark>$1</mark>");
 function explHtml(raw){
   const lines=String(raw==null?"":raw).replace(/\u000d\u000a?/g,"\u000a").split("\u000a");
   const normRe=/^((?:প্রশ্ন|অর্থ|ব্যাখ্যা|Question|Q|Bangla Meaning|Meaning|Explanation|Exp)\s*:)(.*)$/i;
@@ -1729,7 +1739,7 @@ function card(q,sel,extraTags,isAdminView,forceExp){
   const srcBadge = srcTag(q);
   const unvBadge = (ADMIN && q.v) ? '<span>উত্তর যাচাই হয়নি</span>' : '';
   let h='<div class="card"><div class="tags">'+(q.id?'<span data-notr>ID: '+esc(q.id)+'</span>':'')+srcBadge+unvBadge+cardDiffControl(q,isAdminView)+rwTag+(extraTags||'')+(isAdminView?'':'<button class="star" data-fav="'+q.id+'" aria-label="পছন্দের তালিকায় রাখুন">'+(S.fav[q.id]?'★':'☆')+'</button>')+'</div><p class="q">'+qHtml(q.q)+'</p>';
-  q.o.forEach((t,k)=>{let c="opt",m="";if(k===q.a){c+=(sel===undefined?" skipok":" ok");m="✔️";}else if(k===sel){c+=" bad";m="❌";}h+='<div class="'+c+'"><b>'+L[k]+'</b><span>'+esc(t)+'</span><i>'+m+'</i></div>';});
+  q.o.forEach((t,k)=>{let c="opt",m="";if(k===q.a){c+=(sel===undefined?" skipok":" ok");m="✔️";}else if(k===sel){c+=" bad";m="❌";}h+='<div class="'+c+'"><b>'+L[k]+'</b><span>'+qHtml(t)+'</span><i>'+m+'</i></div>';});
   if(showExp)h+=expl(q);
   h+='<div class="btn-row">';
   h+='<button class="btn alt sm" data-act="revq" data-qid="'+q.id+'">'+(showExp?'ব্যাখ্যা লুকান':'ব্যাখ্যা দেখুন')+'</button>';
@@ -1744,15 +1754,25 @@ function printExamPdf(ex,withAns){
   const subjMode=ex.mode==="subject",exTitle=mtDisplayName(ex);let pSub=null,pNo=0;
   const rows=qs.map((q,idx)=>{
     let head="";if(subjMode&&q.s!==pSub){pSub=q.s;pNo=0;head='<h2 class="part">'+esc(q.s)+'</h2>';}
-    pNo++;const shownNo=subjMode?pNo:idx+1,opts=q.o.map((o,k)=>{const ok=withAns&&k===q.a;return '<div class="opt-cell'+(ok?' ok':'')+'"><b>'+L[k]+')</b> '+esc(o)+(ok?' ✓':'')+'</div>';}).join("");
+    pNo++;const shownNo=subjMode?pNo:idx+1,opts=q.o.map((o,k)=>{const ok=withAns&&k===q.a;return '<div class="opt-cell'+(ok?' ok':'')+'"><b>'+L[k]+')</b> '+qHtml(o)+(ok?' ✓':'')+'</div>';}).join("");
     return head+'<div class="q-item"><div class="q-txt"><span class="qn">'+bn(shownNo)+'.</span> '+qHtml(q.q)+'</div><div class="opts-grid '+optClass(q.o)+'">'+opts+'</div>'+(withAns?'<div class="exp-box"><b>'+(isEn?'Answer: ':'উত্তর: ')+L[q.a]+')</b> '+explHtml(composeExplText(q))+'</div>':'')+'</div>';
   }).join("");
   const metaTxt=isEn?('Total Questions: '+bn(qs.length)+' · Negative Marking: '+bn(ex.neg!=null?ex.neg:NEG)+(ex.dur?' · Time: '+fmtSec(ex.dur):'')+' · '+fmt(ex.at)+(withAns?' · With Answers':'')):('মোট প্রশ্ন: '+bn(qs.length)+' · নেগেটিভ মার্কিং: '+bn(ex.neg!=null?ex.neg:NEG)+(ex.dur?' · সময়: '+fmtSec(ex.dur):'')+' · '+fmt(ex.at)+(withAns?' · উত্তরপত্রসহ':''));
-  const html='<!DOCTYPE html><html lang="'+(isEn?"en":"bn")+'"><head><meta charset="utf-8"><title>'+esc(exTitle)+'</title><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Sans+Bengali:wght@400;600;700&display=swap" rel="stylesheet"><style>body{font-family:"Inter","Noto Sans Bengali",sans-serif;color:#111;margin:12mm 10mm;line-height:1.4;font-size:14px}.hdr{text-align:center;border-bottom:1.5px solid #222;padding-bottom:6px;margin-bottom:10px}.hdr h1{font-size:18px;margin:0 0 4px}.hdr .meta{color:#555;font-size:11.5px}.cols{column-count:2;column-gap:18px;column-rule:1px solid #ddd}.q-item{break-inside:avoid;page-break-inside:avoid;margin-bottom:10px;padding-bottom:4px}.q-txt{font-weight:400;margin-bottom:3px;overflow-wrap:break-word;word-break:normal}.q-txt .qn,.opt-cell b{font-weight:400}.q-txt u,.exp-box u{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1.2px}.exp-box mark{background:#fff066;padding:0 2px;border-radius:2px}h2.part{font-size:15px;margin:14px 0 6px;border-bottom:1px solid #999;font-weight:600}.opts-grid{display:grid;gap:2px 10px;margin-left:4px}.opts-4{grid-template-columns:repeat(4,1fr)}.opts-2{grid-template-columns:1fr 1fr}.opts-1{grid-template-columns:1fr}.opt-cell{overflow-wrap:break-word;word-break:normal}.opt-cell b{margin-right:2px}.opt-cell.ok{color:#0e6b40;font-weight:700}.exp-box{font-size:12px;color:#333;background:#f3f5f9;padding:4px 8px;border-radius:4px;margin-top:4px;white-space:pre-wrap;line-height:1.45;overflow-wrap:break-word;word-break:normal}@media print{body{margin:8mm 8mm}.hdr{margin-bottom:8px}}</style></head><body><div class="hdr"><h1>'+esc(exTitle)+'</h1><div class="meta">'+metaTxt+'</div></div><div class="cols">'+rows+'</div></body></html>';
+  const html='<!DOCTYPE html><html lang="'+(isEn?"en":"bn")+'"><head><meta charset="utf-8"><title>'+esc(exTitle)+'</title><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Sans+Bengali:wght@400;600;700&display=swap" rel="stylesheet"><style>body{font-family:"Inter","Noto Sans Bengali",sans-serif;color:#111;margin:12mm 10mm;line-height:1.4;font-size:14px}.hdr{text-align:center;border-bottom:1.5px solid #222;padding-bottom:6px;margin-bottom:10px}.hdr h1{font-size:18px;margin:0 0 4px}.hdr .meta{color:#555;font-size:11.5px}.cols{column-count:2;column-gap:18px;column-rule:1px solid #ddd}.q-item{break-inside:avoid;page-break-inside:avoid;margin-bottom:10px;padding-bottom:4px}.q-txt{font-weight:400;margin-bottom:3px;overflow-wrap:break-word;word-break:normal}.q-txt .qn,.opt-cell b{font-weight:400}.q-txt u,.exp-box u{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1.2px}.exp-box mark{background:#fff066;padding:0 2px;border-radius:2px}sup{font-size:0.75em;line-height:0;position:relative;vertical-align:baseline;top:-0.45em}sub{font-size:0.75em;line-height:0;position:relative;vertical-align:baseline;bottom:-0.25em}.frac{display:inline-flex;flex-direction:column;vertical-align:middle;text-align:center;font-size:0.85em;line-height:1;margin:0 2px}.frac>span:first-child{border-bottom:1.2px solid #111;padding-bottom:1px}.frac>span:last-child{padding-top:1px}h2.part{font-size:15px;margin:14px 0 6px;border-bottom:1px solid #999;font-weight:600}.opts-grid{display:grid;gap:2px 10px;margin-left:4px}.opts-4{grid-template-columns:repeat(4,1fr)}.opts-2{grid-template-columns:1fr 1fr}.opts-1{grid-template-columns:1fr}.opt-cell{overflow-wrap:break-word;word-break:normal}.opt-cell b{margin-right:2px}.opt-cell.ok{color:#0e6b40;font-weight:700}.exp-box{font-size:12px;color:#333;background:#f3f5f9;padding:4px 8px;border-radius:4px;margin-top:4px;white-space:pre-wrap;line-height:1.45;overflow-wrap:break-word;word-break:normal}@media print{body{margin:8mm 8mm}.hdr{margin-bottom:8px}}</style></head><body><div class="hdr"><h1>'+esc(exTitle)+'</h1><div class="meta">'+metaTxt+'</div></div><div class="cols">'+rows+'</div></body></html>';
   const old=document.getElementById("pdf-frame");if(old)old.remove();
   const fr=document.createElement("iframe");fr.id="pdf-frame";fr.style.cssText="position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
   document.body.appendChild(fr);const doc=fr.contentDocument||fr.contentWindow.document;doc.open();doc.write(html);doc.close();
   fr.onload=()=>{setTimeout(()=>{try{fr.contentWindow.focus();fr.contentWindow.print();}catch(e){const w=window.open("","_blank");if(w){w.document.write(html);w.document.close();w.print();}}},350);};
+}
+const SUP_M={'0':'⁰','1':'¹','2':'²','3':'³','4':'⁴','5':'⁵','6':'⁶','7':'⁷','8':'⁸','9':'⁹','০':'⁰','১':'¹','২':'²','৩':'³','৪':'⁴','৫':'⁵','৬':'⁶','৭':'⁷','৮':'⁸','৯':'⁹','+':'⁺','-':'⁻','n':'ⁿ','x':'ˣ','y':'ʸ'};
+const SUB_M={'0':'₀','1':'₁','2':'₂','3':'₃','4':'₄','5':'₅','6':'₆','7':'₇','8':'₈','9':'₉','০':'₀','১':'₁','২':'₂','৩':'₃','৪':'₄','৫':'₅','৬':'₆','৭':'₇','৮':'₈','৯':'₉','+':'₊','-':'₋'};
+function toPptxClean(s){
+  return String(s||"")
+    .replace(/<span\s+class=["']frac["']>\s*<span>(.*?)<\/span>\s*<span>(.*?)<\/span>\s*<\/span>/gi,"$1/$2")
+    .replace(/\[([\w\u0980-\u09FF\s\+\-\*\(\)\.]+)\/([\w\u0980-\u09FF\s\+\-\*\(\)\.]+)\]/g,"$1/$2")
+    .replace(/<sup>(.*?)<\/sup>/gi,(_,c)=>c.split("").map(ch=>SUP_M[ch]||ch).join(""))
+    .replace(/<sub>(.*?)<\/sub>/gi,(_,c)=>c.split("").map(ch=>SUB_M[ch]||ch).join(""))
+    .replace(/<\/?(?:mark|span)[^>]*>/gi,"");
 }
 function runExportPptx(ex,fontSize,sortById){
   let qs=ex.ids.map(id=>BY[id]).filter(Boolean);const L=optL(),exTitle=mtDisplayName(ex)||"Corui Academy";
@@ -1773,7 +1793,7 @@ function runExportPptx(ex,fontSize,sortById){
     pair.forEach((q,pi)=>{
       const src=srcOf(q),qRuns=[{text:q.id+". ",u:false}];
       if(pi>0)runs.push({text:"",options:{breakLine:true,fontSize:Math.max(10,Math.round(fontSize*0.58))}});
-      String(q.q||"").split(/(<u>[\s\S]*?<\/u>)/gi).forEach(part=>{
+      toPptxClean(q.q||"").split(/(<u>[\s\S]*?<\/u>)/gi).forEach(part=>{
         if(!part)return;
         const m=part.match(/^<u>([\s\S]*)<\/u>$/i);
         if(m)qRuns.push({text:m[1],u:true});else qRuns.push({text:part,u:false});
@@ -1784,7 +1804,7 @@ function runExportPptx(ex,fontSize,sortById){
         if(qr.u)opt.underline={style:"sng"};
         runs.push({text:qr.text,options:opt});
       });
-      q.o.forEach((o,k)=>{runs.push({text:L[k]+") "+o,options:{bold:false,color:"000000",fontSize,breakLine:!(pi===pair.length-1&&k===q.o.length-1)}});});
+      q.o.forEach((o,k)=>{runs.push({text:L[k]+") "+toPptxClean(o),options:{bold:false,color:"000000",fontSize,breakLine:!(pi===pair.length-1&&k===q.o.length-1)}});});
       const rawExp=stripMarkup(composeExplText(q)).replace(/^(?:Question-|Q:|প্রশ্ন:)\s*\([^\r\n]*\)\r?\n?/i,"").trim();
       noteParts.push("("+q.id+" - "+tlabel(q.t)+")\nAnswer: "+L[q.a]+(rawExp?"\n"+rawExp:""));
     });
@@ -2076,7 +2096,7 @@ function examCardInner(id,idx){
   const q=BY[id],e=V.ex,L=optL();if(!q)return '<div class="meta">প্রশ্নটি পাওয়া যায়নি (হয়তো মুছে ফেলা হয়েছে)।</div>';
   const revMode=e.reveal||V.cfg.reveal,showTop=(e.showTopic!==undefined)?e.showTopic:V.cfg.showTopic,a=e.a[id],answered=a!==undefined,show=answered&&revMode==="instant",isLocked=!!(e.lock&&answered)||(revMode==="instant"&&answered);
   let h='<div class="meta">প্রশ্ন '+bn(idx+1)+(isLocked?' · 🔒 লক':'')+'</div><div class="tags">'+(q.id?'<span data-notr>ID: '+esc(q.id)+'</span>':'')+(showTop?'<span data-notr>'+esc(q.s)+' – '+esc(tlabel(q.t))+'</span>':'')+srcTag(q)+cardDiffControl(q,false)+'<button class="star" data-fav="'+id+'" aria-label="পছন্দের তালিকায় রাখুন">'+(S.fav[id]?'★':'☆')+'</button></div><p class="q">'+qHtml(q.q)+'</p><div class="opts-grid '+optClass(q.o)+'">';
-  q.o.forEach((t,k)=>{let c="opt",m=a===k?'✓ নির্বাচিত':'';if(a===k)c+=" sel";if(isLocked)c+=" locked-btn";if(show){if(k===q.a){c+=" ok";m="✔️";}else if(k===a){c+=" bad";m="❌";}}h+='<button class="'+c+'" data-id="'+id+'" data-k="'+k+'"'+(isLocked?' disabled':'')+'><b>'+L[k]+'</b><span>'+esc(t)+'</span><i>'+m+'</i></button>';});
+  q.o.forEach((t,k)=>{let c="opt",m=a===k?'✓ নির্বাচিত':'';if(a===k)c+=" sel";if(isLocked)c+=" locked-btn";if(show){if(k===q.a){c+=" ok";m="✔️";}else if(k===a){c+=" bad";m="❌";}}h+='<button class="'+c+'" data-id="'+id+'" data-k="'+k+'"'+(isLocked?' disabled':'')+'><b>'+L[k]+'</b><span>'+qHtml(t)+'</span><i>'+m+'</i></button>';});
   h+='</div>';if(show)h+=expl(q);
   return h;
 }
