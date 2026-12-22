@@ -4646,12 +4646,12 @@ app.addEventListener("click",e=>{
     else if(k==="rens"){const el=document.getElementById("tl_ren_s");if(el)el.value=val;updateRenamePreview();}
     else if(k==="reng"){const el=document.getElementById("tl_ren_g");if(el)el.value=val;updateRenamePreview();}
     else if(k==="impng"){if(V.imp&&V.imp.topEdit){V.imp.topEdit.g=val;const el=document.getElementById("imp_ng_"+V.imp.topEdit.i);if(el)el.value=val;}}
-    else if(k==="homeinst"){V.cfg.inst=val;V.cfg.unit="";V.cfg.sess="";closeSuggs();savePrefs(false);render();return;}
-    else if(k==="homeunit"){V.cfg.unit=(val==="ইউনিট নেই"?"__none":val);V.cfg.sess="";closeSuggs();savePrefs(false);render();return;}
-    else if(k==="homesess"){V.cfg.sess=val;closeSuggs();savePrefs(false);render();return;}
-    else if(k==="mtinst"){V.mtForm.pickInst=(val==="উৎস নেই"?"__none":val);V.mtForm.pickUnit="";V.mtForm.pickSess="";closeSuggs();render();return;}
-    else if(k==="mtunit"){V.mtForm.pickUnit=(val==="ইউনিট নেই"?"__none":val);V.mtForm.pickSess="";closeSuggs();render();return;}
-    else if(k==="mtsess"){V.mtForm.pickSess=val;closeSuggs();render();return;}
+    else if(k==="homeinst"){V.cfg.inst=val;V.cfg.unit="";V.cfg.sess="";savePrefs(false);render();return;}
+    else if(k==="homeunit"){V.cfg.unit=(val==="ইউনিট নেই"?"__none":val);V.cfg.sess="";savePrefs(false);render();return;}
+    else if(k==="homesess"){V.cfg.sess=val;savePrefs(false);render();return;}
+    else if(k==="mtinst"){V.mtForm.pickInst=(val==="উৎস নেই"?"__none":val);V.mtForm.pickUnit="";V.mtForm.pickSess="";render();return;}
+    else if(k==="mtunit"){V.mtForm.pickUnit=(val==="ইউনিট নেই"?"__none":val);V.mtForm.pickSess="";render();return;}
+    else if(k==="mtsess"){V.mtForm.pickSess=val;render();return;}
     closeSuggs();return;
   }
   if(t.id==="toSignup"){V_AUTH={mode:"signup",msg:"",ok:false};return render();}
@@ -5123,7 +5123,7 @@ app.addEventListener("change",e=>{
     if(cinp){if(t.value==="__new__"){cinp.style.display="block";cinp.focus();}else{cinp.style.display="none";cinp.value="";}}
     return;
   }
-  if(t.dataset.imppfx!==undefined||(t.id&&/^(a_|r_|rr_|tl_|mt_|imp|em|pw|exname|lname|home-q|adm-all-q|usr-q|ulog-q)/.test(t.id)))return;
+  if(t.dataset.imppfx!==undefined||(t.id&&/^(a_|r_|rr_|tl_|mt_|imp|em|pw|exname|lname|home-q|home_src_|adm-all-q|usr-q|ulog-q)/.test(t.id)))return;
   if(t.dataset.usrtopic!==undefined){V.usrTopic=t.value;return render();}
   if(t.dataset.admsort){V.adm.sort=t.value;return render();}
   if(t.dataset.admtext){V.adm.text=t.value;return render();}
