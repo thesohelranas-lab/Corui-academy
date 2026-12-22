@@ -2445,7 +2445,7 @@ function reqEditForm(){
   const topSel='<label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">টপিক (Topic)</label><select id="r_t" data-notr style="width:100%;margin-top:4px">'+reqTopicOpts(q.s,q.t)+'</select>';
   return '<h1>সংশোধন প্রস্তাব</h1><p class="meta">প্রশ্ন, অপশন, প্রতিষ্ঠান বা ব্যাখ্যায় ভুল থাকলে ঠিক করে অ্যাডমিনের কাছে পাঠান।</p><div class="panel">'+
     '<div class="grid2"><div>'+subSel+'</div><div>'+topSel+'</div></div><div style="margin-top:4px">'+area("প্রশ্ন (Question)","r_q",q.q,2)+'</div>'+
-    '<div class="grid2" style="margin-top:4px"><div>'+fld("সোর্স ও সাল (যেমন: DU 19-20)","r_src",srcMerged)+'</div><div><label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">কঠিনতার স্তর</label><select id="r_diff" style="width:100%;margin-top:4px"><option value="easy"'+(rDiff==="easy"?' selected':'')+'>🟢 সহজ (Easy)</option><option value="medium"'+(rDiff==="medium"?' selected':'')+'>🟡 মাঝারি (Medium)</option><option value="hard"'+(rDiff==="hard"?' selected':'')+'>🔴 কঠিন (Hard)</option></select></div></div>'+
+    '<div class="grid2" style="margin-top:4px"><div>'+fld("প্রতিষ্ঠান (যেমন: DU, BD Bank)","r_i",q.i||"")+'</div><div>'+fld("ইউনিট/পদ ও সাল (যেমন: B 19-20)","r_y",q.y||"")+'</div></div><div style="margin-top:2px"><label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">কঠিনতার স্তর</label><select id="r_diff" style="width:100%;margin-top:4px"><option value="easy"'+(rDiff==="easy"?' selected':'')+'>🟢 সহজ (Easy)</option><option value="medium"'+(rDiff==="medium"?' selected':'')+'>🟡 মাঝারি (Medium)</option><option value="hard"'+(rDiff==="hard"?' selected':'')+'>🔴 কঠিন (Hard)</option></select></div>'+
     optEditGrid("r",q.o,q.a)+'<label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">সম্পূর্ণ ব্যাখ্যা ও উদাহরণ (Topic, Meaning, Examples, Rules)</label>'+expFormatBar("r_exp")+'<textarea id="r_exp" rows="7">'+esc(composeExplText(q))+'</textarea>'+
     '<div class="row" style="margin-top:6px"><label>উত্তর যাচাই হয়েছে (আমি মিলিয়ে দেখেছি)</label><input type="checkbox" id="r_ver"></div>'+area("আপনার মন্তব্য (ঐচ্ছিক)","r_note","",2)+
     '<button class="btn" id="req-submit">প্রস্তাব পাঠান</button><button class="btn alt" id="req-cancel">বাতিল</button></div>';
@@ -2465,8 +2465,8 @@ function submitEditReq(){
     const lines=rawExp.replace(/\r\n?/g,"\n").split("\n"),hdr=(isEnglishSubj(finalS)?"Q: (":"প্রশ্ন: (")+tlabel(finalT)+")";
     if(lines.length&&/^(?:Question-|Q\s*[-:]|প্রশ্ন\s*:)\s*\([^\r\n]*\)/i.test(lines[0].trim())){lines[0]=hdr;rawExp=lines.join("\r\n");}
   }
-  const pExt=parseExplText(rawExp,q),sp=splitSrc(gv("r_src"));
-  const proposed={q:nq,o:po.opts,a:ansIdx,s:finalS,t:finalT,i:sp.i,y:sp.y,bn:pExt.bn,e:pExt.e,ex:pExt.ex,rule:pExt.rule,explText:rawExp,diff:gv("r_diff")||q.diff||"easy",verified:!!(document.getElementById("r_ver")||{}).checked};
+  const pExt=parseExplText(rawExp,q),ni=gv("r_i"),ny=gv("r_y");
+  const proposed={q:nq,o:po.opts,a:ansIdx,s:finalS,t:finalT,i:ni,y:ny,bn:pExt.bn,e:pExt.e,ex:pExt.ex,rule:pExt.rule,explText:rawExp,diff:gv("r_diff")||q.diff||"easy",verified:!!(document.getElementById("r_ver")||{}).checked};
   DB.collection("editRequests").add({qid:q.id,uid:UID,email:((firebase.auth().currentUser)||{}).email||"",status:"pending",createdAt:Date.now(),note:gv("r_note"),topic:(gv("r_s")||q.s)+" – "+(gv("r_t")||q.t),original:{s:q.s,t:q.t,q:q.q,o:q.o,a:q.a,i:q.i||"",y:q.y||"",bn:q.bn||"",e:q.e||"",diff:q.diff||"easy",explText:composeExplText(q)},proposed})
     .then(()=>{alert(S.lang==="bn"?"সংশোধন প্রস্তাব অ্যাডমিনের কাছে পাঠানো হয়েছে।":"Edit request sent to admin.");stepBack();})
     .catch(err=>{if(btn)btn.disabled=false;alert((S.lang==="en"?"Failed to send: ":"পাঠানো যায়নি: ")+err.message);});
@@ -2615,7 +2615,7 @@ function reqFieldBlock(x){
 }
 function reqEditBox(r,cur,p){
   const id=r.rid,pDiff=p.diff||cur.diff||"easy";
-  return '<div class="edit-box"><b>প্রস্তাবিত মান (এডিট করে অনুমোদন করুন):</b><div class="grid2"><div>'+fld("বিষয়","rr_s_"+id,p.s||cur.s||"")+'</div><div>'+fld("টপিক","rr_t_"+id,p.t||cur.t||"")+'</div></div>'+area("প্রশ্ন","rr_q_"+id,p.q||"",2)+'<div class="grid2"><div>'+fld("সোর্স ও সাল","rr_src_"+id,srcStr(p))+'</div><div><label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">কঠিনতার স্তর</label><select id="rr_diff_'+id+'" style="width:100%;margin-top:4px"><option value="easy"'+(pDiff==="easy"?' selected':'')+'>🟢 সহজ (Easy)</option><option value="medium"'+(pDiff==="medium"?' selected':'')+'>🟡 মাঝারি (Medium)</option><option value="hard"'+(pDiff==="hard"?' selected':'')+'>🔴 কঠিন (Hard)</option></select></div></div><div class="row" style="margin-top:6px"><label>উত্তর যাচাই হয়েছে (অ্যাডমিন নিশ্চিত করুন)</label><input type="checkbox" id="rr_ver_'+id+'"'+((p.verified||(r.proposed&&r.proposed.verified))?' checked':'')+'></div>'+optEditGrid("rr_"+id,p.o||cur.o,p.a!=null?p.a:cur.a)+'<label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">সম্পূর্ণ ব্যাখ্যা</label>'+expFormatBar("rr_exp_"+id)+'<textarea id="rr_exp_'+id+'" rows="6">'+esc(p.explText||composeExplText(p))+'</textarea><button class="btn" data-act="req-approve" data-rid="'+esc(id)+'">✓ এডিট সহ অনুমোদন ও সেভ</button></div>';
+  return '<div class="edit-box"><b>প্রস্তাবিত মান (এডিট করে অনুমোদন করুন):</b><div class="grid2"><div>'+fld("বিষয়","rr_s_"+id,p.s||cur.s||"")+'</div><div>'+fld("টপিক","rr_t_"+id,p.t||cur.t||"")+'</div></div>'+area("প্রশ্ন","rr_q_"+id,p.q||"",2)+'<div class="grid2"><div>'+fld("প্রতিষ্ঠান","rr_i_"+id,p.i||"")+'</div><div>'+fld("ইউনিট/পদ ও সাল","rr_y_"+id,p.y||"")+'</div></div><div><label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">কঠিনতার স্তর</label><select id="rr_diff_'+id+'" style="width:100%;margin-top:4px"><option value="easy"'+(pDiff==="easy"?' selected':'')+'>🟢 সহজ (Easy)</option><option value="medium"'+(pDiff==="medium"?' selected':'')+'>🟡 মাঝারি (Medium)</option><option value="hard"'+(pDiff==="hard"?' selected':'')+'>🔴 কঠিন (Hard)</option></select></div>'+'<div class="row" style="margin-top:6px"><label>উত্তর যাচাই হয়েছে (অ্যাডমিন নিশ্চিত করুন)</label><input type="checkbox" id="rr_ver_'+id+'"'+((p.verified||(r.proposed&&r.proposed.verified))?' checked':'')+'></div>'+optEditGrid("rr_"+id,p.o||cur.o,p.a!=null?p.a:cur.a)+'<label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">সম্পূর্ণ ব্যাখ্যা</label>'+expFormatBar("rr_exp_"+id)+'<textarea id="rr_exp_'+id+'" rows="6">'+esc(p.explText||composeExplText(p))+'</textarea><button class="btn" data-act="req-approve" data-rid="'+esc(id)+'">✓ এডিট সহ অনুমোদন ও সেভ</button></div>';
 }
 function reqReviewView(){
   const back=backBtn("req-back","তালিকায় ফিরুন"),r=reqFind(V.reqRev);
@@ -2656,8 +2656,8 @@ function approveReq(rid){
   if(reqInfo(r).stale&&!confirm("⚠ request দেওয়ার পর এই প্রশ্ন বদলেছে।\nঅনুমোদন করলে এখনকার প্রশ্নের জায়গায় প্রস্তাবিত মানগুলো বসে যাবে। এগিয়ে যাবেন?"))return;
   const nq=gv("rr_q_"+rid),o4=[0,1,2,3].map(k=>gv("rr_"+rid+"_o"+k)),radEl=document.querySelector("input[name='rr_"+rid+"_ans_rad']:checked"),na=radEl?+radEl.value:0,po=parseOpts(o4,na);
   if(!nq){alert("প্রশ্ন ফাঁকা রাখা যাবে না।");return;}if(po.err){alert(po.err);return;}
-  const sp=splitSrc(gv("rr_src_"+rid)),rawExp=gv("rr_exp_"+rid),pExt=parseExplText(rawExp,cur),now=nextUpd(),vc=document.getElementById("rr_ver_"+rid);
-  const updated=Object.assign({},cur,{s:gv("rr_s_"+rid)||cur.s,t:gv("rr_t_"+rid)||cur.t,q:nq,o:po.opts,a:na,i:sp.i,y:sp.y,bn:pExt.bn,e:pExt.e,ex:pExt.ex,rule:pExt.rule,explText:rawExp,diff:gv("rr_diff_"+rid)||(r.proposed&&r.proposed.diff)||cur.diff||"easy",v:(vc?vc.checked:!!(r.proposed&&r.proposed.verified))?0:1,upd:now});
+  const ni=gv("rr_i_"+rid),ny=gv("rr_y_"+rid),rawExp=gv("rr_exp_"+rid),pExt=parseExplText(rawExp,cur),now=nextUpd(),vc=document.getElementById("rr_ver_"+rid);
+  const updated=Object.assign({},cur,{s:gv("rr_s_"+rid)||cur.s,t:gv("rr_t_"+rid)||cur.t,q:nq,o:po.opts,a:na,i:ni,y:ny,bn:pExt.bn,e:pExt.e,ex:pExt.ex,rule:pExt.rule,explText:rawExp,diff:gv("rr_diff_"+rid)||(r.proposed&&r.proposed.diff)||cur.diff||"easy",v:(vc?vc.checked:!!(r.proposed&&r.proposed.verified))?0:1,upd:now});
   reqCommitApproval(r,cur,updated,"অনুরোধ অনুমোদন: "+nq.slice(0,35)).then(()=>{alert("প্রশ্ন আপডেট এবং অনুমোদন করা হয়েছে।");if(V.reqRev===rid){V.reqRev=null;stepBack();}else render();}).catch(err=>alert("সমস্যা: "+err.message));
 }
 function rejectReq(rid){
@@ -3021,8 +3021,8 @@ function admSave(){
   }
   const btn=document.getElementById("adm-save");if(btn)btn.disabled=true;
   let maxOrd=0;Q.forEach(x=>{if((x.ord||0)>maxOrd)maxOrd=x.ord||0;});
-  const sp=splitSrc(gv("a_src")),rawExp=gv("a_exp"),pExt=parseExplText(rawExp,old),now=nextUpd();
-  const obj=Object.assign({},old,{s:sVal,t:tVal,q,o,a:ansIdx,i:sp.i,y:sp.y,bn:pExt.bn,e:pExt.e,ex:pExt.ex,rule:pExt.rule,explText:rawExp,diff:gv("a_diff")||"easy",v:document.getElementById("a_v").checked?0:1,ord:old.ord||(maxOrd+1),ib:isNew?now:(old.ib||0),upd:now});
+  const ni=gv("a_i"),ny=gv("a_y"),rawExp=gv("a_exp"),pExt=parseExplText(rawExp,old),now=nextUpd();
+  const obj=Object.assign({},old,{s:sVal,t:tVal,q,o,a:ansIdx,i:ni,y:ny,bn:pExt.bn,e:pExt.e,ex:pExt.ex,rule:pExt.rule,explText:rawExp,diff:gv("a_diff")||"easy",v:document.getElementById("a_v").checked?0:1,ord:old.ord||(maxOrd+1),ib:isNew?now:(old.ib||0),upd:now});
   const before=snapOf(id),after=clean(obj),scChg=isNew||(old.a!==obj.a||old.s!==obj.s||old.t!==obj.t);
   DB.collection("questions").doc(id).set(after).then(()=>{
     RAW[id]=after;logChanges([{id,before,after}],(isNew?"নতুন প্রশ্ন যোগ: ":"প্রশ্ন এডিট: ")+q.slice(0,40));obj.id=id;
@@ -3169,6 +3169,7 @@ function showSugg(kind,filter){
     knownGroupsForSubj(sVal).forEach(g=>{counts[g]=0;});
     Q.forEach(x=>{if(!sVal||x.s===sVal){const g=gname(x);if(g&&g!==x.s)counts[g]=(counts[g]||0)+1;}});
   }else if(kind==="i"){Q.forEach(x=>{if(x.i)counts[x.i]=(counts[x.i]||0)+1;});}
+  else if(kind==="ay"){const ai=gv("a_i");Q.forEach(x=>{if((!ai||x.i===ai)&&x.y)counts[x.y]=(counts[x.y]||0)+1;});}
   else if(kind==="homeinst"){
     Q.forEach(x=>{if(x.i)counts[x.i]=(counts[x.i]||0)+1;});
   }
@@ -3251,7 +3252,7 @@ function editForm(){
   const subSel='<label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">বিষয় (Subject)</label><select id="a_s" data-notr style="width:100%;margin-top:4px">'+subs.map(s=>'<option value="'+esc(s)+'"'+(s===curS?' selected':'')+'>'+esc(s)+'</option>').join("")+'</select>';
   const topSel='<label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">টপিক (Topic)</label><select id="a_t" data-notr style="width:100%;margin-top:4px">'+admTopicOpts(curS,curT)+'</select><div id="a_new_top_wrap" style="display:none;margin-top:6px"><div class="sugg-wrap"><input type="text" id="a_g_custom" placeholder="গ্রুপ (ঐচ্ছিক, যেমন: সাহিত্য / পাটিগণিত)" autocomplete="off" style="margin-bottom:4px"><div class="sugg-list" id="sugg-ag"></div></div><input type="text" id="a_t_custom" placeholder="নতুন টপিকের নাম লিখুন…"></div>';
   let h='<h1>'+(isNew?'নতুন প্রশ্ন':'প্রশ্ন এডিট')+'</h1><div class="panel"><div class="grid2"><div>'+subSel+'</div><div>'+topSel+'</div></div><div style="margin-top:4px">'+area("প্রশ্ন (Question)","a_q",x.q,2)+'</div><div id="a_dup_warn"></div>';
-  h+='<div class="grid2" style="margin-top:4px"><div>'+suggFld("সোর্স ও সাল (যেমন: DU 19-20)","a_src",srcStr(x),"sugg-i")+'</div><div><label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">কঠিনতার স্তর</label><select id="a_diff" style="width:100%;margin-top:4px"><option value="easy"'+(curDiff==="easy"?' selected':'')+'>🟢 সহজ (Easy)</option><option value="medium"'+(curDiff==="medium"?' selected':'')+'>🟡 মাঝারি (Medium)</option><option value="hard"'+(curDiff==="hard"?' selected':'')+'>🔴 কঠিন (Hard)</option></select></div></div>';
+  h+='<div class="grid2" style="margin-top:4px"><div>'+suggFld("প্রতিষ্ঠান (যেমন: DU, BD Bank)","a_i",x.i||"","sugg-i")+'</div><div>'+suggFld("ইউনিট/পদ ও সাল (যেমন: B 19-20)","a_y",x.y||"","sugg-ay")+'</div></div><div style="margin-top:2px"><label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">কঠিনতার স্তর</label><select id="a_diff" style="width:100%;margin-top:4px"><option value="easy"'+(curDiff==="easy"?' selected':'')+'>🟢 সহজ (Easy)</option><option value="medium"'+(curDiff==="medium"?' selected':'')+'>🟡 মাঝারি (Medium)</option><option value="hard"'+(curDiff==="hard"?' selected':'')+'>🔴 কঠিন (Hard)</option></select></div>';
   h+=optEditGrid("a",x.o,x.a)+'<label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">সম্পূর্ণ ব্যাখ্যা ও উদাহরণ (Topic, Meaning, Explanation, Examples, Rules)</label>'+expFormatBar("a_exp")+'<textarea id="a_exp" rows="8">'+esc(composeExplText(x))+'</textarea><div class="row" style="margin-top:10px"><label>উত্তর যাচাই হয়েছে</label><input type="checkbox" id="a_v"'+(x.v?'':' checked')+'></div><button class="btn" id="adm-save">সেভ করুন</button><button class="btn alt" id="adm-cancel">বাতিল</button>';
   if(!isNew)h+='<button class="btn alt" data-act="del" data-qid="'+x.id+'" style="color:var(--bad)">মুছে ফেলুন</button>';
   return h+'</div>';
@@ -4623,8 +4624,7 @@ function refreshUWrongSelUI(){
   if(bEl){bEl.disabled=!totalTicked;bEl.textContent=tr("📊 Slide ("+bn(totalTicked)+"টি)");}
 }
 
-document.addEventListener("click",e=>{if(!e.target.closest(".sugg-wrap"))closeSuggs();});
-const SUGG_ID_MAP={a_src:"i",a_g_custom:"ag",tl_s:"tls",tl_g:"tlg",tl_ren_s:"rens",tl_ren_g:"reng",home_src_inst:"homeinst",home_src_unit:"homeunit",home_src_sess:"homesess",mt_pick_inst_inp:"mtinst",mt_pick_unit_inp:"mtunit",mt_pick_sess_inp:"mtsess"};
+document.addEventListener("click",e=>{if(!e.target.closest(".sugg-wrap"))closeSuggs();});const SUGG_ID_MAP={a_i:"i",a_y:"ay",a_g_custom:"ag",tl_s:"tls",tl_g:"tlg",tl_ren_s:"rens",tl_ren_g:"reng",home_src_inst:"homeinst",home_src_unit:"homeunit",home_src_sess:"homesess",mt_pick_inst_inp:"mtinst",mt_pick_unit_inp:"mtunit",mt_pick_sess_inp:"mtsess"};
 app.addEventListener("focusin",e=>{const k=SUGG_ID_MAP[e.target.id];if(k)showSugg(k,"");else if(e.target.id&&e.target.id.indexOf("imp_ng_")===0)showSugg("impng","");});
 app.addEventListener("click",e=>{
   let t=e.target;
@@ -4638,7 +4638,8 @@ app.addEventListener("click",e=>{
   t=t.closest("button");if(!t)return;
   if(t.dataset.sugg){
     const k=t.dataset.sugg,val=t.dataset.val;
-    if(k==="i"){const el=document.getElementById("a_src");if(el)el.value=val;}
+    if(k==="i"){const el=document.getElementById("a_i");if(el)el.value=val;}
+    else if(k==="ay"){const el=document.getElementById("a_y");if(el)el.value=val;}
     else if(k==="ag"){const el=document.getElementById("a_g_custom");if(el)el.value=val;}
     else if(k==="tls"){const el=document.getElementById("tl_s");if(el)el.value=val;}
     else if(k==="tlg"){const el=document.getElementById("tl_g");if(el)el.value=val;}
@@ -5177,7 +5178,7 @@ app.addEventListener("input",e=>{
     const sub=t.dataset.imppfx,cleanP=t.value.toUpperCase().replace(/[^A-Z]/g,"");if(V.imp){V.imp.customPfx=V.imp.customPfx||{};V.imp.customPfx[sub]=cleanP;}if(t.value!==cleanP)t.value=cleanP;
     if(V.imp)V.imp.items.forEach(x=>{if(x.status==="new"&&!x.json.id&&resolvedItemSubj(x)===sub){const el=document.querySelector('[data-impid="'+x.i+'"]');if(el)el.textContent=cleanP?(cleanP+"…"):"অক্ষর দিন";}});
   }
-  else if(t.id==="a_src")showSugg("i",t.value);else if(t.id==="a_g_custom")showSugg("ag",t.value);
+  else if(t.id==="a_i")showSugg("i",t.value);else if(t.id==="a_y")showSugg("ay",t.value);else if(t.id==="a_g_custom")showSugg("ag",t.value);
   else if(t.id==="home_src_inst")showSugg("homeinst",t.value);
   else if(t.id==="home_src_unit")showSugg("homeunit",t.value);
   else if(t.id==="home_src_sess")showSugg("homesess",t.value);
