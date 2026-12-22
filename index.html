@@ -3615,9 +3615,7 @@ function admMTPickView(){
   const uListUsers = (V.usrList || []);
   const stuOpts='<option value="">-- ছাত্র ট্র্যাক: বন্ধ --</option>'+uListUsers.map(u=>'<option value="'+esc(u.uid)+'"'+(curStuUid===u.uid?' selected':'')+'>'+esc(userName(u))+'</option>').join('');
 
-  return backBtn("mt-pick-done","নির্বাচন শেষ")+'<h1>প্রশ্ন নির্বাচন: '+esc(tlabel(t))+'</h1><p class="meta">এই টপিকে মোট প্রশ্ন: <b>'+bn(allQ.length)+'</b>টি · নির্বাচিত: <b id="mt-pick-cnt">'+bn(hp)+'</b>টি</p><div class="panel">'+
-    '<div class="row"><label>ছাত্র ট্র্যাক (STP)</label><select id="mt-pick-student">'+stuOpts+'</select></div>'+
-    let mtExtraSrcUi="";
+  let mtExtraSrcUi="";
     if(pi&&pi!=="__none"){
       const pInstQs=allQ.filter(x=>x.i===pi),uMap={},sMap={};let hasUl=false;
       pInstQs.forEach(x=>{
@@ -4655,12 +4653,6 @@ app.addEventListener("click",e=>{
     else if(k==="mtsess"){V.mtForm.pickSess=val;render();return;}
     closeSuggs();return;
   }
-  if(act==="home-clr-src"){V.cfg.inst="";V.cfg.unit="";V.cfg.sess="";savePrefs(false);render();return;}
-  if(act==="home-clr-unit"){V.cfg.unit="";V.cfg.sess="";savePrefs(false);render();return;}
-  if(act==="home-clr-sess"){V.cfg.sess="";savePrefs(false);render();return;}
-  if(act==="mt-clr-inst"){V.mtForm.pickInst="";V.mtForm.pickUnit="";V.mtForm.pickSess="";render();return;}
-  if(act==="mt-clr-unit"){V.mtForm.pickUnit="";V.mtForm.pickSess="";render();return;}
-  if(act==="mt-clr-sess"){V.mtForm.pickSess="";render();return;}
   if(t.id==="toSignup"){V_AUTH={mode:"signup",msg:"",ok:false};return render();}
   if(t.id==="toLogin"){V_AUTH={mode:"login",msg:"",ok:false};return render();}
   if(t.id==="forgotPw"){
@@ -4679,6 +4671,12 @@ app.addEventListener("click",e=>{
   if(t.id==="logout"){t.disabled=true;flushPendingRunningExams().then(()=>Promise.all([logUsage("logout"),pingPresence(false)])).then(()=>{clearSessionState();firebase.auth().signOut();}).catch(()=>{clearSessionState();firebase.auth().signOut();});return;}
 
   const act=t.dataset.act;
+  if(act==="home-clr-src"){V.cfg.inst="";V.cfg.unit="";V.cfg.sess="";savePrefs(false);render();return;}
+  if(act==="home-clr-unit"){V.cfg.unit="";V.cfg.sess="";savePrefs(false);render();return;}
+  if(act==="home-clr-sess"){V.cfg.sess="";savePrefs(false);render();return;}
+  if(act==="mt-clr-inst"){V.mtForm.pickInst="";V.mtForm.pickUnit="";V.mtForm.pickSess="";render();return;}
+  if(act==="mt-clr-unit"){V.mtForm.pickUnit="";V.mtForm.pickSess="";render();return;}
+  if(act==="mt-clr-sess"){V.mtForm.pickSess="";render();return;}
   if(act==="fmt-txt")return wrapTextareaSelection(t.dataset.target,t.dataset.tag);
   if(act==="exrename")return renamePracticeExam(t.dataset.exid);
   if(act==="sub-tog"){
