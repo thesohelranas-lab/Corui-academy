@@ -45,7 +45,8 @@ h1{font-size:22px;margin:4px 0 12px;font-weight:700}h2{font-size:17px;margin:18p
 .weak-badge.crit{background:var(--badbg);color:var(--bad);border:1px solid var(--bad)}.weak-badge.warn{background:var(--warnbg);color:var(--warn);border:1px solid var(--warn)}
 .home-sum{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:7px 10px;margin-top:8px;font-size:13px;line-height:1.55;color:var(--muted)}.home-sum b{color:var(--ink)}
 .adv-btn{width:100%;margin:4px 0 6px;display:flex;justify-content:space-between;align-items:center}
-.adv-btn.open{background:var(--warnbg);border-color:var(--warn);color:var(--ink);font-weight:700}
+.adv-btn.open,.adv-btn.active{background:var(--warnbg);border:1.5px solid var(--warn);color:var(--ink);font-weight:700}
+.adv-dot{display:inline-flex;align-items:center;font-size:12px;font-weight:700;padding:1px 8px;border-radius:999px;background:var(--warn);color:var(--accent-ink);margin-left:6px;white-space:nowrap}
 .adv-box{background:var(--warnbg);border:1.5px solid var(--warn);border-radius:10px;padding:10px 12px;margin:2px 0 8px}
 .opt-edit-row{display:flex;align-items:center;gap:6px;background:var(--bg);border:1.5px solid var(--line);border-radius:10px;padding:4px 8px;margin-bottom:6px;min-width:0}
 .opt-edit-row.active{border-color:var(--ok);background:var(--okbg)}.opt-edit-row input[type=radio]{width:20px;height:20px;accent-color:var(--ok);cursor:pointer;flex:none}
@@ -2079,6 +2080,29 @@ function revisionBoxHtml(scope,allPool){
   if(comp)h+='<div class="meta" style="margin:3px 0 0;font-size:13px">সব রিভিশন: '+comp+'</div>';
   return h+'</div>';
 }
+function homeAdvChanges(c){
+  const list=[],g=(k,lk)=>typeof cfgArr==="function"?cfgArr(k,lk):(c[lk]?[c[lk]]:[]);
+  const si=g("insts","inst"),su=g("units","unit"),ss=g("sessList","sess"),isEn=(S.lang||"en")==="en";
+  if(si.length)list.push((isEn?"Source: ":"প্রতিষ্ঠান: ")+si.map(v=>v==="__none"?(isEn?"None":"নেই"):v).join(", "));
+  if(su.length)list.push((isEn?"Unit: ":"ইউনিট: ")+su.map(v=>v==="__none"?(isEn?"None":"নেই"):v).join(", "));
+  if(ss.length)list.push((isEn?"Year: ":"সাল: ")+ss.join(", "));
+  if(c.diff)list.push(isEn?diffEn(c.diff):diffLbl(c.diff));
+  if(String(c.mcq||"").trim())list.push("ID: "+String(c.mcq).trim());
+  if((c.mode||"subject")!=="subject")list.push(isEn?"Mixed":"মিশ্র");
+  if((c.order||"rand")!=="rand")list.push(isEn?"Serial":"সিরিয়াল");
+  if((c.reveal||"end")!=="end")list.push(isEn?"Instant answer":"তাৎক্ষণিক উত্তর");
+  if(!c.timer)list.push(isEn?"Timer off":"টাইমার বন্ধ");
+  if(c.showTopic)list.push(isEn?"Topic on":"টপিক চালু");
+  return list;
+}
+function favAdvChanges(c){
+  const list=[],isEn=(S.lang||"en")==="en";
+  if((c.favMode||"subject")!=="subject")list.push(isEn?"Mixed":"মিশ্র");
+  if((c.favOrder||"rand")!=="rand")list.push(isEn?"Serial":"সিরিয়াল");
+  if((c.reveal||"end")!=="end")list.push(isEn?"Instant answer":"তাৎক্ষণিক উত্তর");
+  if(!c.timer)list.push(isEn?"Timer off":"টাইমার বন্ধ");
+  return list;
+}
 function home(){
   const c=V.cfg,T=groupTree(),p=pool(),mfH=parseMcqFilter(c.mcq),rsvH=reservedIds(),revId=curRevId("home"),revSeen=getRevMap("home",revId),revWr=getRevWrongMap("home",revId),pMode=c.pool||"new";
   const mFn=x=>homeMatchQ(x,mfH,rsvH,revSeen,revWr,pMode);
@@ -2096,7 +2120,8 @@ function home(){
   const overN=p.length>0&&(+c.n>p.length);
   h+='<div class="row"><label>প্রশ্ন সংখ্যা</label><div style="display:flex;align-items:center;gap:6px"><input type="number" min="1" max="'+p.length+'" data-cfg="n" value="'+c.n+'" style="width:82px"><span id="home-n-max" style="font-size:14px;font-weight:700;padding:4px 10px;border-radius:999px;background:var(--okbg);color:var(--ok);border:1px solid var(--ok);white-space:nowrap">/ '+bn(p.length)+'</span></div></div>';
   h+='<div id="home-n-warn" style="color:var(--bad);font-size:13px;font-weight:600;margin:-4px 0 6px;display:'+(overN?'block':'none')+'">সর্বোচ্চ '+bn(p.length)+'টি নেওয়া যাবে (বাটনে '+bn(p.length)+'টি হিসাব হবে)</div>';
-  h+='<button type="button" class="btn alt sm adv-btn'+(V.homeAdv?' open':'')+'" data-act="toggle-home-adv" aria-expanded="'+(V.homeAdv?'true':'false')+'"><span>⚙️ আরও সেটিংস (Advanced Settings)</span><span>'+(V.homeAdv?'▲':'▼')+'</span></button>';
+  const hChg=homeAdvChanges(c),hHas=hChg.length>0,hBadge=hHas?'<span class="adv-dot" data-notr>'+((S.lang||"en")==="en"?"Active: ":"সক্রিয়: ")+bn(hChg.length)+'</span>':'';
+  h+='<button type="button" class="btn alt sm adv-btn'+(V.homeAdv?' open':'')+(hHas?' active':'')+'" data-act="toggle-home-adv" aria-expanded="'+(V.homeAdv?'true':'false')+'" title="'+esc(hChg.join(" · "))+'"><span>⚙️ আরও সেটিংস (Advanced Settings)'+hBadge+'</span><span>'+(V.homeAdv?'▲':'▼')+'</span></button>';
   h+='<div id="home-adv-wrap" class="adv-box" style="display:'+(V.homeAdv?'block':'none')+'">';
   const selInsts=cfgArr("insts","inst"),selUnits=cfgArr("units","unit"),selSess=cfgArr("sessList","sess");
   const chipsRow=(arr,act,lblMap)=>arr.length?'<div class="chips" style="margin:4px 0 4px;gap:6px">'+arr.map(v=>'<button type="button" class="chip" aria-pressed="true" data-act="'+act+'" data-val="'+esc(v)+'" data-notr style="padding:3px 10px;font-size:13px">'+esc((lblMap&&lblMap[v])||v)+' ✕</button>').join("")+'</div>':'';
@@ -2181,7 +2206,8 @@ function listTab(kind){
     h+='<div class="row"><label>কোন প্রশ্ন আসবে</label><select data-cfg="favPool"><option value="new"'+(fp==="new"?" selected":"")+'>শুধু নতুন (এই Revision-এ)</option><option value="wrong"'+(fp==="wrong"?" selected":"")+'>ভুল করা (এই Revision-এ)</option><option value="all"'+(fp==="all"?" selected":"")+'>সব পছন্দের প্রশ্ন</option></select></div>';
     const favReqN=c.favN||20,overFavN=pFav.length>0&&(+favReqN>pFav.length);
     h+='<div class="row"><label>প্রশ্ন সংখ্যা</label><div style="display:flex;align-items:center;gap:6px"><input type="number" min="1" max="'+pFav.length+'" data-cfg="favN" value="'+favReqN+'" style="width:82px"><span id="fav-n-max" style="font-size:14px;font-weight:700;padding:4px 10px;border-radius:999px;background:var(--okbg);color:var(--ok);border:1px solid var(--ok);white-space:nowrap">/ '+bn(pFav.length)+'</span></div></div><div id="fav-n-warn" style="color:var(--bad);font-size:13px;font-weight:600;margin:-4px 0 6px;display:'+(overFavN?'block':'none')+'">সর্বোচ্চ '+bn(pFav.length)+'টি নেওয়া যাবে (বাটনে '+bn(pFav.length)+'টি হিসাব হবে)</div>';
-    h+='<button type="button" class="btn alt sm adv-btn'+(V.favAdv?' open':'')+'" data-act="toggle-fav-adv" aria-expanded="'+(V.favAdv?'true':'false')+'"><span>⚙️ আরও সেটিংস (Advanced Settings)</span><span>'+(V.favAdv?'▲':'▼')+'</span></button><div id="fav-adv-wrap" class="adv-box" style="display:'+(V.favAdv?'block':'none')+'"><div class="row"><label>প্রশ্নের ক্রম</label><select data-cfg="favMode"><option value="subject"'+((c.favMode||"subject")==="subject"?" selected":"")+'>বিষয় অনুযায়ী (বাংলা → English → GK → Math)</option><option value="mixed"'+(c.favMode==="mixed"?" selected":"")+'>মিশ্র</option></select></div>';
+    const fChg=favAdvChanges(c),fHas=fChg.length>0,fBadge=fHas?'<span class="adv-dot" data-notr>'+((S.lang||"en")==="en"?"Active: ":"সক্রিয়: ")+bn(fChg.length)+'</span>':'';
+    h+='<button type="button" class="btn alt sm adv-btn'+(V.favAdv?' open':'')+(fHas?' active':'')+'" data-act="toggle-fav-adv" aria-expanded="'+(V.favAdv?'true':'false')+'" title="'+esc(fChg.join(" · "))+'"><span>⚙️ আরও সেটিংস (Advanced Settings)'+fBadge+'</span><span>'+(V.favAdv?'▲':'▼')+'</span></button><div id="fav-adv-wrap" class="adv-box" style="display:'+(V.favAdv?'block':'none')+'"><div class="row"><label>প্রশ্নের ক্রম</label><select data-cfg="favMode"><option value="subject"'+((c.favMode||"subject")==="subject"?" selected":"")+'>বিষয় অনুযায়ী (বাংলা → English → GK → Math)</option><option value="mixed"'+(c.favMode==="mixed"?" selected":"")+'>মিশ্র</option></select></div>';
     h+='<div class="row"><label>ক্রম</label><select data-cfg="favOrder"><option value="rand"'+((c.favOrder||"rand")==="rand"?" selected":"")+'>র‍্যান্ডম</option><option value="serial"'+(c.favOrder==="serial"?" selected":"")+'>সিরিয়াল</option></select></div>';
     h+='<div class="row"><label>উত্তর কখন দেখাবে</label><select data-cfg="reveal"><option value="instant"'+(c.reveal==="instant"?" selected":"")+'>প্রতিটা প্রশ্নের পরপরই</option><option value="end"'+(c.reveal==="end"?" selected":"")+'>পরীক্ষা শেষ করার পর</option></select></div>';
     h+='<div class="row m-0"><label>টাইমার (প্রতি প্রশ্নে ৩০ সেকেন্ড)</label><input type="checkbox" data-cfg="timer"'+(c.timer?' checked':'')+'></div></div><div class="meta m-0" style="margin-top:6px">বিষয় ও টপিক বেছে নিন। প্রতিটি বিষয়ের পাশে চাইলে আলাদা প্রশ্ন সংখ্যা (অটো/কাস্টম) লিখতে পারেন।</div></div>';
