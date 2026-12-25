@@ -187,7 +187,7 @@ const NEG=0.25,SEC_PER_Q=30,REG_INIT=5,REG_MORE=10,MT_PAGE=5,TRASH_MS=7*864e5,HI
 const ADMIN_EMAIL="thesohelranas@gmail.com";
 const ID_PFX=[["বাংলা","B"],["bangla","B"],["english","E"],["ইংরেজি","E"],["সাধারণ","G"],["gk","G"],["general","G"],["গণিত","M"],["math","M"]];
 const IMP_FIELDS=["s","t","q","o","a","bn","e","ex","rule","explText","diff","v"];
-const DEFAULT_CFG={topics:{},subN:{},pool:"new",homeRevId:"1",inst:"",unit:"",sess:"",diff:"",mcq:"",n:10,order:"rand",mode:"subject",showTopic:false,reveal:"end",timer:true,favPool:"new",favRevId:"1",favN:20,favOrder:"rand",favMode:"subject",favSubN:{}};
+const DEFAULT_CFG={topics:{},subN:{},pool:"new",homeRevId:"1",inst:"",insts:[],unit:"",units:[],sess:"",sessList:[],diff:"",mcq:"",n:10,order:"rand",mode:"subject",showTopic:false,reveal:"end",timer:true,favPool:"new",favRevId:"1",favN:20,favOrder:"rand",favMode:"subject",favSubN:{}};
 
 let ADMIN=false,Q=[],RAW={},BY={},insts=[],MT_LIST=[],MT_TRASH=[],TOPIC_LIST=[],QERR="";
 let QMETA={qUpd:0,scoreVer:0,totalCount:null,fullSyncAt:0,lastSeq:{}},CACHE_VER=2,CACHE_MAX_UPD=0,fullSyncTriedKey="";
@@ -271,7 +271,15 @@ function shuffle(a){a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor
 function clean(x){const c=JSON.parse(JSON.stringify(x));delete c.id;delete c._finishing;delete c.dirtyCount;delete c.pendingFinish;delete c._srch;delete c._srchN;delete c._sim;Object.keys(c).forEach(k=>{if(c[k]===""||c[k]===null||(Array.isArray(c[k])&&!c[k].length))delete c[k];});return c;}
 const normalize=d=>{d=d||{};return {seen:d.seen||{},wrong:d.wrong||{},fav:d.fav||{},favRound:d.favRound||{},favRevs:d.favRevs||{},favRevWrong:d.favRevWrong||{},favRevSt:d.favRevSt||{},homeRound:d.homeRound||{},homeRevs:d.homeRevs||{},homeRevWrong:d.homeRevWrong||{},homeRevSt:d.homeRevSt||{},st:d.st||{},hist:d.hist||[],exams:d.exams||[],runMap:d.runMap||{},lang:d.lang||"en",theme:d.theme||"auto",cfg:d.cfg||null,lastScoreSync:d.lastScoreSync||0,stuNotifSeenAt:d.stuNotifSeenAt||0};};
 function applyCfgFromState(){
-  const src=S.cfg||{};V.cfg=Object.assign({},DEFAULT_CFG,src,{topics:Object.assign({},src.topics||{}),subN:Object.assign({},src.subN||{}),favSubN:Object.assign({},src.favSubN||{})});
+  const src=S.cfg||{};
+  V.cfg=Object.assign({},DEFAULT_CFG,src,{
+    topics:Object.assign({},src.topics||{}),
+    subN:Object.assign({},src.subN||{}),
+    favSubN:Object.assign({},src.favSubN||{}),
+    insts:Array.isArray(src.insts)?src.insts.slice():(src.inst?[src.inst]:[]),
+    units:Array.isArray(src.units)?src.units.slice():(src.unit?[src.unit]:[]),
+    sessList:Array.isArray(src.sessList)?src.sessList.slice():(src.sess?[src.sess]:[])
+  });
   if(!V.cfg.favRevId)V.cfg.favRevId="1";if(!V.cfg.homeRevId)V.cfg.homeRevId="1";
   if(V.cfg.favPool==="round")V.cfg.favPool="new";if(V.cfg.pool==="round")V.cfg.pool="new";
 }
@@ -1470,16 +1478,36 @@ function parseMcqFilter(str){
 }
 function mcqMatch(f,x,anyPrefix){const id=String(x.id).toLowerCase();if(f.ids[id])return true;const m=id.match(/^(.*?)(\d+)$/);if(!m)return false;const n=+m[2];if(anyPrefix&&f.ids[String(n)])return true;return f.ranges.some(r=>((anyPrefix&&!r.p)||r.p===m[1])&&n>=r.lo&&n<=r.hi);}
 function reservedIds(){const r={};S.exams.forEach(x=>{if(x.status!=="done")(x.ids||[]).forEach(id=>{r[id]=1;});});return r;}
+function cfgArr(k,legacyK){const c=V.cfg||{};if(Array.isArray(c[k]))return c[k];return c[legacyK]?[c[legacyK]]:[];}
+function pruneHomeSrcFilters(){
+  const selI=cfgArr("insts","inst").filter(x=>x!=="__none");
+  if(!selI.length){V.cfg.units=[];V.cfg.unit="";V.cfg.sessList=[];V.cfg.sess="";return;}
+  const validU={},validS={};
+  Q.filter(x=>selI.includes(String(x.i||"").trim())).forEach(x=>{
+    const py=parseSrcQ(x);
+    if(py.unit)validU[py.unit]=1;else if(x.y)validU["__none"]=1;
+  });
+  const curU=cfgArr("units","unit").filter(u=>!!validU[u]);
+  V.cfg.units=curU;V.cfg.unit="";
+  Q.filter(x=>selI.includes(String(x.i||"").trim())).forEach(x=>{
+    const py=parseSrcQ(x);
+    if((!curU.length||(curU.includes("__none")&&!py.unit)||curU.includes(py.unit))&&py.sess)validS[py.sess]=1;
+  });
+  V.cfg.sessList=cfgArr("sessList","sess").filter(s=>!!validS[s]);V.cfg.sess="";
+}
 function homeMatchQ(x,mf,rsv,revSeen,revWr,pMode){
   if(mf&&!mcqMatch(mf,x))return false;
-  if(V.cfg.inst&&String(x.i||"").trim()!==String(V.cfg.inst).trim())return false;
-  if(V.cfg.inst){
-    const py=parseSrcQ(x);
-    if(V.cfg.unit){
-      if(V.cfg.unit==="__none"&&py.unit)return false;
-      if(V.cfg.unit!=="__none"&&py.unit!==V.cfg.unit)return false;
+  const selInsts=cfgArr("insts","inst"),selUnits=cfgArr("units","unit"),selSess=cfgArr("sessList","sess");
+  if(selInsts.length){
+    const xi=String(x.i||"").trim();
+    if(!xi){
+      if(!selInsts.includes("__none"))return false;
+    }else{
+      if(!selInsts.includes(xi))return false;
+      const py=parseSrcQ(x);
+      if(selUnits.length&&!((selUnits.includes("__none")&&!py.unit)||selUnits.includes(py.unit)))return false;
+      if(selSess.length&&!selSess.includes(py.sess))return false;
     }
-    if(V.cfg.sess&&py.sess!==V.cfg.sess)return false;
   }
   if(V.cfg.diff&&(x.diff||"easy")!==V.cfg.diff)return false;
   if(rsv[x.id])return false;
@@ -2070,36 +2098,39 @@ function home(){
   h+='<div id="home-n-warn" style="color:var(--bad);font-size:13px;font-weight:600;margin:-4px 0 6px;display:'+(overN?'block':'none')+'">সর্বোচ্চ '+bn(p.length)+'টি নেওয়া যাবে (বাটনে '+bn(p.length)+'টি হিসাব হবে)</div>';
   h+='<button type="button" class="btn alt sm adv-btn'+(V.homeAdv?' open':'')+'" data-act="toggle-home-adv" aria-expanded="'+(V.homeAdv?'true':'false')+'"><span>⚙️ আরও সেটিংস (Advanced Settings)</span><span>'+(V.homeAdv?'▲':'▼')+'</span></button>';
   h+='<div id="home-adv-wrap" class="adv-box" style="display:'+(V.homeAdv?'block':'none')+'">';
+  const selInsts=cfgArr("insts","inst"),selUnits=cfgArr("units","unit"),selSess=cfgArr("sessList","sess");
+  const chipsRow=(arr,act,lblMap)=>arr.length?'<div class="chips" style="margin:4px 0 4px;gap:6px">'+arr.map(v=>'<button type="button" class="chip" aria-pressed="true" data-act="'+act+'" data-val="'+esc(v)+'" data-notr style="padding:3px 10px;font-size:13px">'+esc((lblMap&&lblMap[v])||v)+' ✕</button>').join("")+'</div>':'';
   h+='<div class="row" style="align-items:flex-start"><label style="margin-top:8px">প্রতিষ্ঠান / সোর্স</label><div class="sugg-wrap" style="flex:1">'+
-    '<input type="text" id="home_src_inst" placeholder="সব প্রতিষ্ঠান (টাইপ বা ক্লিক করুন)" value="'+esc(c.inst||"")+'" autocomplete="off" style="margin:0">'+
-    '<div class="sugg-list" id="sugg-homeinst"></div></div>'+
-    (c.inst?'<button type="button" class="btn alt sm" data-act="home-clr-src" style="margin:0 0 0 6px;padding:6px 10px;color:var(--bad)" title="ফিল্টার বাতিল">✕</button>':'')+
+    '<input type="text" id="home_src_inst" placeholder="'+(selInsts.length?'আরও প্রতিষ্ঠান যোগ করুন…':'সব প্রতিষ্ঠান (টাইপ বা ক্লিক করুন)')+'" value="" autocomplete="off" style="margin:0">'+
+    '<div class="sugg-list" id="sugg-homeinst"></div>'+chipsRow(selInsts,"home-rm-inst",{__none:"প্রতিষ্ঠান নেই"})+'</div>'+
+    (selInsts.length?'<button type="button" class="btn alt sm" data-act="home-clr-src" style="margin:0 0 0 6px;padding:6px 10px;color:var(--bad)" title="সব প্রতিষ্ঠান বাতিল">✕</button>':'')+
     '</div>';
-  if(c.inst){
-    const curInstQs=Q.filter(x=>String(x.i||"").trim()===String(c.inst).trim());
+  const namedInsts=selInsts.filter(x=>x!=="__none");
+  if(namedInsts.length>0){
+    const curInstQs=Q.filter(x=>namedInsts.includes(String(x.i||"").trim()));
     const unitMap={},sessMap={};let hasUnitless=false;
     curInstQs.forEach(x=>{
       const py=parseSrcQ(x);
       if(py.unit)unitMap[py.unit]=(unitMap[py.unit]||0)+1;
       else if(x.y)hasUnitless=true;
-      if(!c.unit||(c.unit==="__none"&&!py.unit)||(py.unit===c.unit)){
+      if(!selUnits.length||(selUnits.includes("__none")&&!py.unit)||selUnits.includes(py.unit)){
         if(py.sess)sessMap[py.sess]=(sessMap[py.sess]||0)+1;
       }
     });
     const uKeys=Object.keys(unitMap).sort(COLL.compare);
-    if(uKeys.length>0){
+    if(uKeys.length>0||selUnits.length>0){
       h+='<div class="row" style="align-items:flex-start"><label style="margin-top:8px">ইউনিট / পদ</label><div class="sugg-wrap" style="flex:1">'+
-        '<input type="text" id="home_src_unit" placeholder="সব ইউনিট (টাইপ বা ক্লিক করুন)" value="'+esc(c.unit==="__none"?"ইউনিট নেই":(c.unit||""))+'" autocomplete="off" style="margin:0">'+
-        '<div class="sugg-list" id="sugg-homeunit"></div></div>'+
-        (c.unit?'<button type="button" class="btn alt sm" data-act="home-clr-unit" style="margin:0 0 0 6px;padding:6px 10px;color:var(--bad)" title="ইউনিট বাতিল">✕</button>':'')+
+        '<input type="text" id="home_src_unit" placeholder="'+(selUnits.length?'আরও ইউনিট যোগ করুন…':'সব ইউনিট (টাইপ বা ক্লিক করুন)')+'" value="" autocomplete="off" style="margin:0">'+
+        '<div class="sugg-list" id="sugg-homeunit"></div>'+chipsRow(selUnits,"home-rm-unit",{__none:"ইউনিট নেই"})+'</div>'+
+        (selUnits.length?'<button type="button" class="btn alt sm" data-act="home-clr-unit" style="margin:0 0 0 6px;padding:6px 10px;color:var(--bad)" title="সব ইউনিট বাতিল">✕</button>':'')+
         '</div>';
     }
     const sKeys=Object.keys(sessMap).sort((a,b)=>b.localeCompare(a,undefined,{numeric:true,sensitivity:"base"}));
-    if(sKeys.length>0){
+    if(sKeys.length>0||selSess.length>0){
       h+='<div class="row" style="align-items:flex-start"><label style="margin-top:8px">সাল / ব্যাচ</label><div class="sugg-wrap" style="flex:1">'+
-        '<input type="text" id="home_src_sess" placeholder="সব সাল/ব্যাচ (টাইপ বা ক্লিক করুন)" value="'+esc(c.sess||"")+'" autocomplete="off" style="margin:0">'+
-        '<div class="sugg-list" id="sugg-homesess"></div></div>'+
-        (c.sess?'<button type="button" class="btn alt sm" data-act="home-clr-sess" style="margin:0 0 0 6px;padding:6px 10px;color:var(--bad)" title="সাল বাতিল">✕</button>':'')+
+        '<input type="text" id="home_src_sess" placeholder="'+(selSess.length?'আরও সাল যোগ করুন…':'সব সাল/ব্যাচ (টাইপ বা ক্লিক করুন)')+'" value="" autocomplete="off" style="margin:0">'+
+        '<div class="sugg-list" id="sugg-homesess"></div>'+chipsRow(selSess,"home-rm-sess")+'</div>'+
+        (selSess.length?'<button type="button" class="btn alt sm" data-act="home-clr-sess" style="margin:0 0 0 6px;padding:6px 10px;color:var(--bad)" title="সব সাল বাতিল">✕</button>':'')+
         '</div>';
     }
   }
@@ -3420,12 +3451,14 @@ function showSugg(kind,filter){
     });
   }
   else if(kind==="homeinst"){
-    Q.forEach(x=>{if(x.i)counts[x.i]=(counts[x.i]||0)+1;});
+    let noCnt=0;
+    Q.forEach(x=>{const xi=String(x.i||"").trim();if(xi)counts[xi]=(counts[xi]||0)+1;else noCnt++;});
+    if(noCnt)counts["প্রতিষ্ঠান নেই"]=noCnt;
   }
   else if(kind==="homeunit"){
-    const cInst=V.cfg.inst;
-    if(cInst){
-      Q.filter(x=>x.i===cInst).forEach(x=>{
+    const selI=cfgArr("insts","inst").filter(x=>x!=="__none");
+    if(selI.length){
+      Q.filter(x=>selI.includes(String(x.i||"").trim())).forEach(x=>{
         const py=parseSrcQ(x);
         if(py.unit)counts[py.unit]=(counts[py.unit]||0)+1;
         else if(x.y)counts["ইউনিট নেই"]=(counts["ইউনিট নেই"]||0)+1;
@@ -3433,11 +3466,11 @@ function showSugg(kind,filter){
     }
   }
   else if(kind==="homesess"){
-    const cInst=V.cfg.inst,cUnit=V.cfg.unit;
-    if(cInst){
-      Q.filter(x=>x.i===cInst).forEach(x=>{
+    const selI=cfgArr("insts","inst").filter(x=>x!=="__none"),selU=cfgArr("units","unit");
+    if(selI.length){
+      Q.filter(x=>selI.includes(String(x.i||"").trim())).forEach(x=>{
         const py=parseSrcQ(x);
-        if(!cUnit||(cUnit==="__none"&&!py.unit)||(py.unit===cUnit)){
+        if(!selU.length||(selU.includes("__none")&&!py.unit)||selU.includes(py.unit)){
           if(py.sess)counts[py.sess]=(counts[py.sess]||0)+1;
         }
       });
@@ -3473,9 +3506,13 @@ function showSugg(kind,filter){
       });
     }
   }
-  const q=(filter||"").trim().toLowerCase(),items=Object.keys(counts).sort().filter(k=>!q||k.toLowerCase().includes(q));
+  const q=(filter||"").trim().toLowerCase(),items=Object.keys(counts).sort((a,b)=>(a==="প্রতিষ্ঠান নেই"||a==="ইউনিট নেই"?-1:(b==="প্রতিষ্ঠান নেই"||b==="ইউনিট নেই"?1:a.localeCompare(b)))).filter(k=>!q||k.toLowerCase().includes(q));
   if(!items.length){box.classList.remove("open");box.innerHTML="";return;}
-  box.innerHTML=items.map(k=>'<button type="button" class="sugg-item" data-sugg="'+kind+'" data-val="'+esc(k)+'" data-subj="'+esc(subjMap[k]||"")+'"><span>'+esc(k)+'</span><small>'+bn(counts[k])+'টি</small></button>').join("");
+  const pickedSet=kind==="homeinst"?cfgArr("insts","inst"):(kind==="homeunit"?cfgArr("units","unit"):(kind==="homesess"?cfgArr("sessList","sess"):[]));
+  box.innerHTML=items.map(k=>{
+    const rawK=(k==="প্রতিষ্ঠান নেই"||k==="ইউনিট নেই")?"__none":k,isSel=pickedSet.includes(rawK);
+    return '<button type="button" class="sugg-item" data-sugg="'+kind+'" data-val="'+esc(k)+'" data-subj="'+esc(subjMap[k]||"")+'"><span>'+(isSel?'<b>✓ </b>':'')+esc(k)+'</span><small>'+bn(counts[k])+'টি</small></button>';
+  }).join("");
   box.classList.add("open");
 }
 const closeSuggs=()=>document.querySelectorAll(".sugg-list.open").forEach(el=>el.classList.remove("open"));
@@ -4919,9 +4956,21 @@ app.addEventListener("click",e=>{
     else if(k==="rens"){const el=document.getElementById("tl_ren_s");if(el)el.value=val;updateRenamePreview();}
     else if(k==="reng"){const el=document.getElementById("tl_ren_g");if(el)el.value=val;updateRenamePreview();}
     else if(k==="impng"){if(V.imp&&V.imp.topEdit){V.imp.topEdit.g=val;const el=document.getElementById("imp_ng_"+V.imp.topEdit.i);if(el)el.value=val;}}
-    else if(k==="homeinst"){V.cfg.inst=val;V.cfg.unit="";V.cfg.sess="";savePrefs(false);render();return;}
-    else if(k==="homeunit"){V.cfg.unit=(val==="ইউনিট নেই"?"__none":val);V.cfg.sess="";savePrefs(false);render();return;}
-    else if(k==="homesess"){V.cfg.sess=val;savePrefs(false);render();return;}
+    else if(k==="homeinst"){
+      const rv=(val==="প্রতিষ্ঠান নেই"?"__none":val),arr=cfgArr("insts","inst").slice(),idx=arr.indexOf(rv);
+      if(idx<0)arr.push(rv);else arr.splice(idx,1);
+      V.cfg.insts=arr;V.cfg.inst="";pruneHomeSrcFilters();savePrefs(false);render();return;
+    }
+    else if(k==="homeunit"){
+      const rv=(val==="ইউনিট নেই"?"__none":val),arr=cfgArr("units","unit").slice(),idx=arr.indexOf(rv);
+      if(idx<0)arr.push(rv);else arr.splice(idx,1);
+      V.cfg.units=arr;V.cfg.unit="";pruneHomeSrcFilters();savePrefs(false);render();return;
+    }
+    else if(k==="homesess"){
+      const arr=cfgArr("sessList","sess").slice(),idx=arr.indexOf(val);
+      if(idx<0)arr.push(val);else arr.splice(idx,1);
+      V.cfg.sessList=arr;V.cfg.sess="";savePrefs(false);render();return;
+    }
     else if(k==="mtinst"){V.mtForm.pickInst=(val==="উৎস নেই"?"__none":val);V.mtForm.pickUnit="";V.mtForm.pickSess="";render();return;}
     else if(k==="mtunit"){V.mtForm.pickUnit=(val==="ইউনিট নেই"?"__none":val);V.mtForm.pickSess="";render();return;}
     else if(k==="mtsess"){V.mtForm.pickSess=val;render();return;}
@@ -4953,9 +5002,12 @@ app.addEventListener("click",e=>{
 
   const act=t.dataset.act;
   if(act==="reset-lastseq")return resetLastSeq();
-  if(act==="home-clr-src"){V.cfg.inst="";V.cfg.unit="";V.cfg.sess="";savePrefs(false);render();return;}
-  if(act==="home-clr-unit"){V.cfg.unit="";V.cfg.sess="";savePrefs(false);render();return;}
-  if(act==="home-clr-sess"){V.cfg.sess="";savePrefs(false);render();return;}
+  if(act==="home-rm-inst"){V.cfg.insts=cfgArr("insts","inst").filter(x=>x!==t.dataset.val);V.cfg.inst="";pruneHomeSrcFilters();savePrefs(false);render();return;}
+  if(act==="home-rm-unit"){V.cfg.units=cfgArr("units","unit").filter(x=>x!==t.dataset.val);V.cfg.unit="";pruneHomeSrcFilters();savePrefs(false);render();return;}
+  if(act==="home-rm-sess"){V.cfg.sessList=cfgArr("sessList","sess").filter(x=>x!==t.dataset.val);V.cfg.sess="";savePrefs(false);render();return;}
+  if(act==="home-clr-src"){V.cfg.inst="";V.cfg.insts=[];V.cfg.unit="";V.cfg.units=[];V.cfg.sess="";V.cfg.sessList=[];savePrefs(false);render();return;}
+  if(act==="home-clr-unit"){V.cfg.unit="";V.cfg.units=[];V.cfg.sess="";V.cfg.sessList=[];savePrefs(false);render();return;}
+  if(act==="home-clr-sess"){V.cfg.sess="";V.cfg.sessList=[];savePrefs(false);render();return;}
   if(act==="mt-clr-inst"){V.mtForm.pickInst="";V.mtForm.pickUnit="";V.mtForm.pickSess="";render();return;}
   if(act==="mt-clr-unit"){V.mtForm.pickUnit="";V.mtForm.pickSess="";render();return;}
   if(act==="mt-clr-sess"){V.mtForm.pickSess="";render();return;}
@@ -5207,9 +5259,9 @@ app.addEventListener("click",e=>{
       mode:V.cfg.mode||"subject",
       homeRev:revTag,
       pool:V.cfg.pool||"new",
-      inst:V.cfg.inst||"",
-      unit:V.cfg.unit||"",
-      sess:V.cfg.sess||"",
+      inst:cfgArr("insts","inst").map(v=>v==="__none"?"প্রতিষ্ঠান নেই":v).join(", "),
+      unit:cfgArr("units","unit").map(v=>v==="__none"?"ইউনিট নেই":v).join(", "),
+      sess:cfgArr("sessList","sess").join(", "),
       diff:V.cfg.diff||"",
       neg:NEG,
       dur:V.cfg.timer?ids.length*SEC_PER_Q:0
