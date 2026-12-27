@@ -3059,7 +3059,8 @@ function resetLastSeq(){
   const lines=gaps.map(g=>g.p+": "+g.seq+" → "+g.cur).join("\r\n");
   if(!confirm("⚠️ আপনি কি নিচের বিষয়ের lastSeq রিসেট করে বর্তমান সক্রিয় max-এ নামিয়ে আনবেন?\r\n\r\n"+lines+"\r\n\r\nসতর্কতা: আগে কোনো ছাত্র যদি ডিলিট হওয়া এই ID-গুলোতে পরীক্ষা দিয়ে থাকে বা ফেভারিট (★) করে থাকে, তবে নতুন প্রশ্নে সেগুলো seen/wrong/fav হিসেবে যুক্ত হয়ে যেতে পারে।"))return;
   const active=computeMaxSeqs(null,true);
-  DB.collection("appConfig").doc("qMeta").set({lastSeq:active,updated:Date.now()},{merge:true}).then(()=>{
+  const qmRef=DB.collection("appConfig").doc("qMeta");
+  qmRef.update({lastSeq:active,updated:Date.now()}).catch(err=>(err&&err.code==="not-found")?qmRef.set({lastSeq:active,updated:Date.now()}):Promise.reject(err)).then(()=>{
     QMETA.lastSeq=active;
     if(V.imp)impRecalcNewIds(V.imp);
     alert("lastSeq সফলভাবে রিসেট করা হয়েছে।");
