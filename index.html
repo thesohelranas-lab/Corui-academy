@@ -187,7 +187,7 @@ const FIREBASE_CONFIG={
 const NEG=0.25,SEC_PER_Q=30,REG_INIT=5,REG_MORE=10,MT_PAGE=5,TRASH_MS=7*864e5,HIST_PAGE=7;
 const ADMIN_EMAIL="thesohelranas@gmail.com";
 const ID_PFX=[["বাংলা","B"],["bangla","B"],["english","E"],["ইংরেজি","E"],["সাধারণ","G"],["gk","G"],["general","G"],["গণিত","M"],["math","M"]];
-const IMP_FIELDS=["s","t","q","o","a","bn","e","ex","rule","explText","diff","v"];
+const IMP_FIELDS=["s","g","t","q","o","a","bn","e","ex","rule","explText","diff","v"];
 const DEFAULT_CFG={topics:{},subN:{},pool:"new",homeRevId:"1",inst:"",insts:[],unit:"",units:[],sess:"",sessList:[],diff:"",mcq:"",n:10,order:"rand",mode:"subject",showTopic:false,reveal:"end",timer:true,favPool:"new",favRevId:"1",favN:20,favOrder:"rand",favMode:"subject",favSubN:{}};
 
 let ADMIN=false,Q=[],RAW={},BY={},insts=[],MT_LIST=[],MT_TRASH=[],TOPIC_LIST=[],QERR="";
@@ -228,11 +228,12 @@ function myPerms(){if(ADMIN)return {merit:true,slide:true,hideMerit:false};retur
 
 const esc=s=>String(s==null?"":s).replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
 const stripU=s=>String(s==null?"":s).replace(/<\/?(?:u|mark|sup|sub|span)[^>]*>/gi,"");
-const stripMarkup=s=>String(s==null?"":s).replace(/<\/?(?:u|mark|sup|sub|span)[^>]*>/gi,"").replace(/==([^=\n]+)==/g,"$1").replace(/\[([^\/\[\]\n]+)\/([^\/\[\]\n]+)\]/g,"$1/$2");
+const stripMarkup=s=>String(s==null?"":s).replace(/<\/?(?:u|mark|sup|sub|span)[^>]*>/gi,"").replace(/==([^=\n]+)==/g,"$1").replace(/\[\[((?:<\/?(?:sup|sub)>|[^\/\[\]<>])+)\/((?:<\/?(?:sup|sub)>|[^\/\[\]<>])+)\]\]/g,"$1/$2").replace(/\[([^\/\[\]\n]+)\/([^\/\[\]\n]+)\]/g,"$1/$2");
 function qHtml(s){
   return esc(s)
     .replace(/&lt;(\/?(?:u|mark|sup|sub))&gt;/gi,"<$1>")
     .replace(/&lt;span\s+class=&quot;frac&quot;&gt;&lt;span&gt;([\s\S]*?)&lt;\/span&gt;&lt;span&gt;([\s\S]*?)&lt;\/span&gt;&lt;\/span&gt;/gi,'<span class="frac"><span>$1</span><span>$2</span></span>')
+    .replace(/\[\[((?:<\/?(?:sup|sub)>|[^\/\[\]<>])+)\/((?:<\/?(?:sup|sub)>|[^\/\[\]<>])+)\]\]/g,'<span class="frac"><span>$1</span><span>$2</span></span>')
     .replace(/\[([\w\u0980-\u09FF\s\+\-\*\(\)\.]+)\/([\w\u0980-\u09FF\s\+\-\*\(\)\.]+)\]/g,'<span class="frac"><span>$1</span><span>$2</span></span>');
 }
 function hs(s){let n=5381;for(let j=0;j<s.length;j++)n=((n<<5)+n+s.charCodeAt(j))|0;return "q"+(n>>>0).toString(36);}
@@ -240,11 +241,15 @@ const normKey=s=>String(s||"").toLowerCase().replace(/\s+/g," ").trim();
 const simKey=s=>stripU(s).toLowerCase().replace(/['"“”‘’`]/g,"").replace(/[_.…\-—]{2,}/g," _ ").replace(/(^|\s)_+(\s|$)/g," _ ").replace(/[?!.,;:()\[\]{}\/\\—\-\u0964]/g," ").replace(/\s+/g," ").trim();
 const normSrch=s=>stripMarkup(s).toLowerCase().replace(/['"“”‘’`]/g,"").replace(/[?!.,;:()\[\]{}\/\\—\-–\u0964_…]/g," ").replace(/\s+/g," ").trim();
 const fullSimKey=(q,o)=>simKey(q)+"|"+(o||[]).map(x=>simKey(String(x==null?"":x))).join("|");
+const normGrp=(s,g)=>{g=String(g||"").trim();return (g&&g!==String(s||"").trim())?g:"";};
+const tKey=(s,g,t)=>String(s||"")+"||"+normGrp(s,g)+"||"+String(t||"");
+const splitTKey=k=>{const p=String(k||"").split("||");if(p.length>=3)return {s:p[0],g:p[1],t:p.slice(2).join("||")};const s=p[0]||"",t=p[1]||"",sp=splitGroup(t);return {s,g:sp.g||"",t:sp.t};};
+const qTKey=x=>x?tKey(x.s,gname(x),tlabel(x.t)):"";
 function setQuestions(arr){
   Q=arr;BY={};insts=[];
   Q.forEach(x=>{
     if(!x.id)x.id=hs((x.q||"")+(x.o||[]).join("|"));
-    const rawStr=(stripU(x.q)+" "+(x.o||[]).join(" ")+" "+x.t+" "+x.s+" "+(x.i||"")+" "+(x.u||"")+" "+(x.y||"")+" "+(x.bn||"")+" "+(x.e||"")+" "+(x.explText||"")+" "+x.id);
+    const rawStr=(stripU(x.q)+" "+(x.o||[]).join(" ")+" "+x.t+" "+(x.g||"")+" "+x.s+" "+(x.i||"")+" "+(x.u||"")+" "+(x.y||"")+" "+(x.bn||"")+" "+(x.e||"")+" "+(x.explText||"")+" "+x.id);
     x._srch=rawStr.toLowerCase();
     x._srchN=normSrch(rawStr);
     x._sim=simKey(x.q);
@@ -271,6 +276,18 @@ function toLocalInput(ms){const d=new Date(ms),p=n=>(n<10?"0":"")+n;return d.get
 function shuffle(a){a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1)),t=a[i];a[i]=a[j];a[j]=t;}return a;}
 function clean(x){const c=JSON.parse(JSON.stringify(x));delete c.id;delete c._finishing;delete c.dirtyCount;delete c.pendingFinish;delete c._srch;delete c._srchN;delete c._sim;Object.keys(c).forEach(k=>{if(c[k]===""||c[k]===null||(Array.isArray(c[k])&&!c[k].length))delete c[k];});return c;}
 const normalize=d=>{d=d||{};return {seen:d.seen||{},wrong:d.wrong||{},fav:d.fav||{},favRound:d.favRound||{},favRevs:d.favRevs||{},favRevWrong:d.favRevWrong||{},favRevSt:d.favRevSt||{},homeRound:d.homeRound||{},homeRevs:d.homeRevs||{},homeRevWrong:d.homeRevWrong||{},homeRevSt:d.homeRevSt||{},st:d.st||{},hist:d.hist||[],exams:d.exams||[],runMap:d.runMap||{},lang:d.lang||"en",theme:d.theme||"auto",cfg:d.cfg||null,lastScoreSync:d.lastScoreSync||0,stuNotifSeenAt:d.stuNotifSeenAt||0};};
+function upgradeCfgTopics(){
+  const tp=V.cfg&&V.cfg.topics;if(!tp)return;
+  Object.keys(tp).forEach(k=>{
+    if(!tp[k])return;
+    const parts=k.split("||");if(parts.length!==2)return;
+    const s=parts[0],rawT=parts[1],sp=splitGroup(rawT),tl=sp.t;
+    let g=sp.g;
+    if(!g){const mt=TOPIC_LIST.find(m=>m&&m.s===s&&m.t===tl);if(mt&&mt.g)g=mt.g;}
+    if(!g){const qm=Q.find(q=>q&&q.s===s&&(q.t===tl||tlabel(q.t)===tl));if(qm)g=gname(qm);}
+    if(g||TOPIC_LIST.length||Q.length){tp[tKey(s,g,tl)]=true;delete tp[k];}
+  });
+}
 function applyCfgFromState(){
   const src=S.cfg||{};
   V.cfg=Object.assign({},DEFAULT_CFG,src,{
@@ -281,6 +298,7 @@ function applyCfgFromState(){
     units:Array.isArray(src.units)?src.units.slice():(src.unit?[src.unit]:[]),
     sessList:Array.isArray(src.sessList)?src.sessList.slice():(src.sess?[src.sess]:[])
   });
+  upgradeCfgTopics();
   if(!V.cfg.favRevId)V.cfg.favRevId="1";if(!V.cfg.homeRevId)V.cfg.homeRevId="1";
   if(V.cfg.favPool==="round")V.cfg.favPool="new";if(V.cfg.pool==="round")V.cfg.pool="new";
 }
@@ -1285,7 +1303,7 @@ function loadQuestions(forceFull){
 }
 const loadTopicConfig=()=>!DB?Promise.resolve():DB.collection("appConfig").doc("topics").get().then(sn=>{TOPIC_LIST=(sn.exists&&Array.isArray(sn.data().list))?sn.data().list:[];}).catch(()=>{TOPIC_LIST=[];});
 const saveTopicConfig=()=>(!ADMIN||!DB)?Promise.resolve():DB.collection("appConfig").doc("topics").set({list:TOPIC_LIST,updated:Date.now()}).catch(err=>alert((S.lang==="en"?"Topic list save failed: ":"টপিক লিস্ট সেভ হয়নি: ")+err.message));
-function masterTopics(){if(TOPIC_LIST&&TOPIC_LIST.length)return TOPIC_LIST;const out=[],seen={};Q.forEach(x=>{const k=x.s+"||"+x.t;if(!seen[k]){seen[k]=1;out.push({s:x.s,t:x.t});}});return out;}
+function masterTopics(){if(TOPIC_LIST&&TOPIC_LIST.length)return TOPIC_LIST;const out=[],seen={};Q.forEach(x=>{const k=qTKey(x);if(!seen[k]){seen[k]=1;const g=gname(x);out.push({s:x.s,g:(g&&g!==x.s)?g:"",t:tlabel(x.t)});}});return out;}
 
 /* ===== ৬. অ্যাপ বুট, অথেনটিকেশন ও লগআউট ক্লিনআপ ===== */
 function clearSessionState(){
@@ -1364,7 +1382,7 @@ function boot(){
     const pTopics=loadTopicConfig();
     const pQuestions=loadQuestions(false).catch(err=>{QERR=(err&&err.message)||"error";});
     Promise.all([pUser,pQMeta,pTopics,pQuestions]).then(()=>{
-      QERR="";
+      QERR="";upgradeCfgTopics();
       if(ADMIN){
         const cnt=dbCount(),seqs=computeMaxSeqs(QMETA.lastSeq),seqChanged=JSON.stringify(seqs)!==JSON.stringify(QMETA.lastSeq||{});
         if(QMETA.totalCount!==cnt||seqChanged){
@@ -1388,6 +1406,7 @@ function boot(){
       })
       .catch(()=>{}).then(()=>{
         checkExpiredModelTests();booted=true;render();history.replaceState(snap(),"","#"+V.tab);
+        if(ADMIN&&typeof hasLegacyTopicPrefix==="function"&&hasLegacyTopicPrefix())setTimeout(()=>migrateTopicPrefixes(true),400);
       });
   });
 }
@@ -1410,12 +1429,12 @@ function pendingAuthScreen(){
 }
 /* ===== ৭. টপিক ট্রি, Season ফিল্টার ও রিভিশন পিকার ===== */
 const COLL=(()=>{try{return new Intl.Collator(["bn","en"],{numeric:true,sensitivity:"base"});}catch(e){return {compare:(a,b)=>a<b?-1:(a>b?1:0)};}})();
-const SUBJ_ORDER=["বাংলা","English","সাধারণ জ্ঞান","গণিত"];
+const SUBJ_ORDER=["বাংলা","English","সাধারণ জ্ঞান","ভূগোল","নৈতিকতা, মূল্যবোধ ও সুশাসন","সাধারণ বিজ্ঞান","কম্পিউটার ও তথ্যপ্রযুক্তি","গণিত"];
 const STU_SORT_OPTS=[["default","ডিফল্ট"],["az","নাম অনুযায়ী (A→Z)"],["new","নতুন MCQ বেশি থেকে কম"],["weak","দুর্বল টপিক আগে"]];
 const ADM_SORT_OPTS=[["most","প্রশ্ন বেশি থেকে কম"],["az","নাম অনুযায়ী (A→Z)"],["least","সবচেয়ে কম ব্যবহৃত আগে"]];
-const SUBJ_GROUPS={"English":["Grammar","Vocabulary","Literature"],"বাংলা":["সাহিত্য","ব্যাকরণ"],"গণিত":["পাটিগণিত","বীজগণিত","জ্যামিতি"],"সাধারণ জ্ঞান":["বাংলাদেশ বিষয়াবলি","আন্তর্জাতিক বিষয়াবলি","সাম্প্রতিক বিষয়াবলি"]};
+const SUBJ_GROUPS={"English":["Grammar","Vocabulary","Literature"],"বাংলা":["ব্যাকরণ","বিরচন","সাহিত্য"],"সাধারণ জ্ঞান":["বাংলাদেশ বিষয়াবলি","আন্তর্জাতিক বিষয়াবলি","সাম্প্রতিক বিষয়াবলি"],"ভূগোল":["বাংলাদেশ","আন্তর্জাতিক"],"গণিত":["পাটিগণিত","বীজগণিত","জ্যামিতি"]};
 const splitGroup=t=>{t=String(t||"").trim();const m=t.match(/^([^:]{2,35}):\s*(.+)$/);return m?{g:m[1].trim(),t:m[2].trim()}:{g:"",t};};
-const joinGroupTopic=(g,t)=>{g=String(g||"").trim().replace(/:+$/,"").trim();t=String(t||"").trim();return g?(g+": "+t):t;};
+const joinGroupTopic=(g,t)=>String(t||"").trim();
 function knownGroupsForSubj(sVal){
   const list=(SUBJ_GROUPS[sVal]||[]).slice();
   TOPIC_LIST.forEach(it=>{if(it.s===sVal){const g=gname(it);if(g&&g!==sVal&&!list.includes(g))list.push(g);}});
@@ -1423,9 +1442,13 @@ function knownGroupsForSubj(sVal){
   return list;
 }
 function gname(x){
-  const s=x.s||"",t=String(x.t||"").trim();
-  if(s==="English"){if(t==="Literature")return "Literature";const sp=splitGroup(t);return sp.g||"Grammar";}
+  if(!x)return "";
+  const s=x.s||"",t=String(x.t||"").trim(),xg=String(x.g||"").trim();
+  if(xg&&xg!==s)return xg;
   const sp=splitGroup(t);if(sp.g)return sp.g;
+  for(let i=0;i<TOPIC_LIST.length;i++){const it=TOPIC_LIST[i];if(it&&it.s===s&&it.t===t&&it.g&&it.g!==s)return String(it.g).trim();}
+  if(xg)return xg;
+  if(s==="English"){if(/^Literature/i.test(t))return "Literature";return "Grammar";}
   if(s==="সাধারণ জ্ঞান"&&(t==="বাংলাদেশ বিষয়াবলি"||t==="আন্তর্জাতিক বিষয়াবলি"||t==="সাম্প্রতিক বিষয়াবলি"))return t;
   return s;
 }
@@ -1447,16 +1470,16 @@ function parseSrcQ(x){
   return parseSrcY(x&&x.y);
 }
 const srcTag=q=>{const s=srcOf(q);return s?'<span data-notr>['+esc(s)+']</span>':'';};
-function topicRankMap(){const m={},subR={};let sc=0;TOPIC_LIST.forEach((it,i)=>{const k=it.s+"||"+it.t;if(m[k]===undefined)m[k]=i;if(subR[it.s]===undefined)subR[it.s]=sc++;});return {top:m,sub:subR};}
+function topicRankMap(){const m={},subR={};let sc=0;TOPIC_LIST.forEach((it,i)=>{const k=tKey(it.s,it.g||gname(it),tlabel(it.t));if(m[k]===undefined)m[k]=i;if(subR[it.s]===undefined)subR[it.s]=sc++;});return {top:m,sub:subR};}
 function sortSubjKeys(keys,rk){return keys.sort((a,b)=>{const ra=rk.sub[a],rb=rk.sub[b];if(ra!=null&&rb!=null)return ra-rb;if(ra!=null)return -1;if(rb!=null)return 1;return 0;});}
 function tree(){
   const T={},rk=topicRankMap(),raw={};Q.forEach(x=>{(raw[x.s]=raw[x.s]||{});(raw[x.s][x.t]=raw[x.s][x.t]||[]).push(x);});
-  sortSubjKeys(Object.keys(raw),rk).forEach(s=>{T[s]={};Object.keys(raw[s]).sort((a,b)=>{const ra=rk.top[s+"||"+a],rb=rk.top[s+"||"+b];return (ra!=null&&rb!=null)?ra-rb:(ra!=null?-1:(rb!=null?1:0));}).forEach(t=>{T[s][t]=raw[s][t];});});
+  sortSubjKeys(Object.keys(raw),rk).forEach(s=>{T[s]={};Object.keys(raw[s]).sort((a,b)=>{const x0=raw[s][a][0],y0=raw[s][b][0],ra=rk.top[qTKey(x0)],rb=rk.top[qTKey(y0)];return (ra!=null&&rb!=null)?ra-rb:(ra!=null?-1:(rb!=null?1:0));}).forEach(t=>{T[s][t]=raw[s][t];});});
   return T;
 }
 function groupTree(list){
-  const T={},rk=topicRankMap(),raw={};(list||Q).forEach(x=>{const g=gname(x);raw[x.s]=raw[x.s]||{};raw[x.s][g]=raw[x.s][g]||{};(raw[x.s][g][x.t]=raw[x.s][g][x.t]||[]).push(x);});
-  sortSubjKeys(Object.keys(raw),rk).forEach(s=>{T[s]={};Object.keys(raw[s]).forEach(g=>{T[s][g]={};Object.keys(raw[s][g]).sort((a,b)=>{const ra=rk.top[s+"||"+a],rb=rk.top[s+"||"+b];return (ra!=null&&rb!=null)?ra-rb:(ra!=null?-1:(rb!=null?1:0));}).forEach(t=>{T[s][g][t]=raw[s][g][t];});});});
+  const T={},rk=topicRankMap(),raw={};(list||Q).forEach(x=>{const g=gname(x),tl=tlabel(x.t);raw[x.s]=raw[x.s]||{};raw[x.s][g]=raw[x.s][g]||{};(raw[x.s][g][tl]=raw[x.s][g][tl]||[]).push(x);});
+  sortSubjKeys(Object.keys(raw),rk).forEach(s=>{T[s]={};Object.keys(raw[s]).forEach(g=>{T[s][g]={};Object.keys(raw[s][g]).sort((a,b)=>{const ra=rk.top[tKey(s,g,a)],rb=rk.top[tKey(s,g,b)];return (ra!=null&&rb!=null)?ra-rb:(ra!=null?-1:(rb!=null?1:0));}).forEach(t=>{T[s][g][t]=raw[s][g][t];});});});
   return T;
 }
 function topicStat(qs){let a=0,b=0,nw=0,used=0;qs.forEach(x=>{const st=S.st[x.id];if(st){a+=st[0];b+=st[1];}if(!S.seen[x.id])nw++;if(x.usedMT&&x.usedMT.length)used++;});return {n:qs.length,att:a+b,wr:b,pct:(a+b)?Math.round(a/(a+b)*100):null,nw,used};}
@@ -1518,10 +1541,10 @@ function homeMatchQ(x,mf,rsv,revSeen,revWr,pMode){
 }
 function pool(){
   const c=V.cfg,mf=parseMcqFilter(c.mcq),rsv=reservedIds(),revId=curRevId("home"),revSeen=getRevMap("home",revId),revWr=getRevWrongMap("home",revId);
-  return Q.filter(x=>!!c.topics[x.s+"||"+x.t]&&homeMatchQ(x,mf,rsv,revSeen,revWr,c.pool||"new"));
+  return Q.filter(x=>!!c.topics[qTKey(x)]&&homeMatchQ(x,mf,rsv,revSeen,revWr,c.pool||"new"));
 }
 function weightedPick(list,n){
-  const groups={};list.forEach(x=>{(groups[x.s+"||"+x.t]=groups[x.s+"||"+x.t]||[]).push(x);});
+  const groups={};list.forEach(x=>{(groups[qTKey(x)]=groups[qTKey(x)]||[]).push(x);});
   const keys=Object.keys(groups),w={};
   keys.forEach(k=>{const qs=groups[k],sz=qs.length;let att=0,wr=0,fav=0;qs.forEach(x=>{const s=S.st[x.id];if(s){att+=s[0]+s[1];wr+=s[1];}if(S.fav[x.id])fav++;});w[k]=sz*(1+(att?wr/att:0)+0.5*(fav/sz));});
   const alloc={},total=()=>keys.reduce((a,k)=>a+(alloc[k]||0),0);let guard=0;
@@ -1583,7 +1606,7 @@ function favMatchQ(x,fDiff,rsv,revSeen,revWr,fp){
 function favMatchedPool(){
   let fDiff=V.favDiffFilter||"fav";const fp=V.cfg.favPool||"new";if(fDiff==="all")fDiff="fav";
   const rsv=reservedIds(),revId=curRevId("fav"),revSeen=getRevMap("fav",revId),revWr=getRevWrongMap("fav",revId);
-  return Q.filter(x=>favMatchQ(x,fDiff,rsv,revSeen,revWr,fp)&&(V.lsel&&V.lsel.fav?lsOn("fav",x.s+"||"+x.t):true));
+  return Q.filter(x=>favMatchQ(x,fDiff,rsv,revSeen,revWr,fp)&&(V.lsel&&V.lsel.fav?lsOn("fav",qTKey(x)):true));
 }
 function favStartText(pFav){
   const c=V.cfg,fp=c.favPool||"new";
@@ -1697,7 +1720,7 @@ const diffBadgeHtml=d=>d==="hard"?'<span style="background:var(--badbg);color:va
 function submitDiffProposal(q,newD,el){
   if(el)el.disabled=true;
   const em=((firebase.auth().currentUser)||{}).email||"",proposed=Object.assign({},q,{diff:newD});delete proposed.id;
-  DB.collection("editRequests").add({qid:q.id,uid:UID,email:em,status:"pending",createdAt:Date.now(),note:"কঠিনতার স্তর প্রস্তাব: "+diffLbl(newD),topic:(q.s||"")+" – "+(q.t||""),original:{s:q.s,t:q.t,q:q.q,o:q.o,a:q.a,i:q.i||"",u:q.u||"",y:q.y||"",diff:q.diff||"easy",explText:composeExplText(q)},proposed})
+  DB.collection("editRequests").add({qid:q.id,uid:UID,email:em,status:"pending",createdAt:Date.now(),note:"কঠিনতার স্তর প্রস্তাব: "+diffLbl(newD),topic:(q.s||"")+" – "+tlabel(q.t||""),original:{s:q.s,g:q.g||"",t:q.t,q:q.q,o:q.o,a:q.a,i:q.i||"",u:q.u||"",y:q.y||"",diff:q.diff||"easy",explText:composeExplText(q)},proposed})
     .then(()=>{alert(S.lang==="en"?"Difficulty change proposal sent to admin.":"কঠিনতার স্তর পরিবর্তনের প্রস্তাব অ্যাডমিনের কাছে পাঠানো হয়েছে।");if(el){el.value=q.diff||"easy";el.disabled=false;}})
     .catch(err=>{alert((S.lang==="en"?"Failed to send: ":"পাঠানো যায়নি: ")+err.message);if(el){el.value=q.diff||"easy";el.disabled=false;}});
 }
@@ -1889,6 +1912,7 @@ const SUB_M={'0':'₀','1':'₁','2':'₂','3':'₃','4':'₄','5':'₅','6':'�
 function toPptxClean(s){
   return String(s||"")
     .replace(/<span\s+class=["']frac["']>\s*<span>(.*?)<\/span>\s*<span>(.*?)<\/span>\s*<\/span>/gi,"$1/$2")
+    .replace(/\[\[((?:<\/?(?:sup|sub)>|[^\/\[\]<>])+)\/((?:<\/?(?:sup|sub)>|[^\/\[\]<>])+)\]\]/g,"$1/$2")
     .replace(/\[([\w\u0980-\u09FF\s\+\-\*\(\)\.]+)\/([\w\u0980-\u09FF\s\+\-\*\(\)\.]+)\]/g,"$1/$2")
     .replace(/<sup>(.*?)<\/sup>/gi,(_,c)=>c.split("").map(ch=>SUP_M[ch]||ch).join(""))
     .replace(/<sub>(.*?)<\/sub>/gi,(_,c)=>c.split("").map(ch=>SUB_M[ch]||ch).join(""))
@@ -2062,7 +2086,7 @@ function runBanner(){
 }
 const isOn=(kind,key)=>kind?lsOn(kind,key):!!V.cfg.topics[key];
 function groupHead(s,g,T,kind,matchFn){
-  const keys=Object.keys(T[s][g]).map(t=>s+"||"+t),all=keys.every(k=>isOn(kind,k));let qs=[];
+  const keys=Object.keys(T[s][g]).map(t=>tKey(s,g,t)),all=keys.every(k=>isOn(kind,k));let qs=[];
   Object.keys(T[s][g]).forEach(t=>{qs=qs.concat(T[s][g][t]);});
   const mCnt=matchFn?qs.filter(matchFn).length:qs.length;
   const info='<small style="margin-left:auto;color:var(--muted);font-weight:500">মোট '+bn(qs.length)+'টি · মিলেছে '+bn(mCnt)+'টি</small>';
@@ -2171,17 +2195,17 @@ function home(){
   if(!Q.length)return h+'<div class="panel meta">ডেটাবেস থেকে প্রশ্ন লোড হয়নি বা কোনো প্রশ্ন নেই।</div>';
   h+=topicSortSelect("topicSort",c.topicSort||"default",STU_SORT_OPTS);
   Object.keys(T).forEach(s=>{
-    const gs=Object.keys(T[s]),allT=[];let subTot=0;gs.forEach(g=>Object.keys(T[s][g]).forEach(t=>{allT.push(t);subTot+=T[s][g][t].length;}));
-    const selCnt=allT.filter(t=>!!c.topics[s+"||"+t]).length,all=allT.every(t=>c.topics[s+"||"+t]),anySel=selCnt>0,subMatch=p.filter(x=>x.s===s).length,subVal=(c.subN&&c.subN[s]!==undefined)?c.subN[s]:"",overMax=anySel&&subVal!==""&&(+subVal>subMatch);
+    const gs=Object.keys(T[s]),allK=[];let subTot=0;gs.forEach(g=>Object.keys(T[s][g]).forEach(t=>{allK.push(tKey(s,g,t));subTot+=T[s][g][t].length;}));
+    const selCnt=allK.filter(k=>!!c.topics[k]).length,all=allK.every(k=>!!c.topics[k]),anySel=selCnt>0,subMatch=p.filter(x=>x.s===s).length,subVal=(c.subN&&c.subN[s]!==undefined)?c.subN[s]:"",overMax=anySel&&subVal!==""&&(+subVal>subMatch);
     const sk="home||"+s,isOpen=!!(V.subOpen&&V.subOpen[sk]);
     h+='<div class="panel"><div class="sub" style="flex-wrap:wrap;justify-content:space-between"><div style="display:flex;gap:10px;align-items:center;flex:1;min-width:120px"><input type="checkbox" data-sub="'+esc(s)+'"'+(all?" checked":"")+'><button type="button" class="sub-tog" data-act="sub-tog" data-subkey="'+esc(sk)+'" aria-expanded="'+(isOpen?'true':'false')+'"><span style="display:flex;flex-direction:column;align-items:flex-start;min-width:0"><span><span data-notr>'+esc(s)+'</span> <small style="color:var(--muted);font-weight:400">('+bn(subTot)+')</small></span>'+(selCnt?'<small style="font-size:12px;color:var(--accent);font-weight:600;line-height:1.2;margin-top:2px">নির্বাচিত '+bn(selCnt)+'</small>':'')+'</span><span class="sub-arr">'+(isOpen?'▲':'▼')+'</span></button></div><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><small style="color:var(--muted);font-weight:400">মিলেছে '+bn(subMatch)+'টি</small><input type="number" min="1" max="'+subMatch+'" data-subn="'+esc(s)+'" data-max="'+subMatch+'" value="'+esc(subVal)+'" placeholder="অটো" style="width:78px;padding:4px 6px"'+(!anySel?' disabled':'')+'><small data-subwarn="'+esc(s)+'" style="color:var(--bad);font-weight:600;display:'+(overMax?'inline':'none')+'">সর্বোচ্চ '+bn(subMatch)+'টি</small></div></div><div class="sub-body" style="display:'+(isOpen?'block':'none')+'">';
     gs.forEach(g=>{
       if(g!==s)h+=groupHead(s,g,T,null,mFn);
       sortTopics(Object.keys(T[s][g]),t=>T[s][g][t],c.topicSort||"default").forEach(t=>{
-        const qsAll=T[s][g][t],qs=qsAll.filter(mFn),nw=qs.length;let accTxt="";
+        const tk=tKey(s,g,t),qsAll=T[s][g][t],qs=qsAll.filter(mFn),nw=qs.length;let accTxt="";
         if((c.topicSort||"")==="weak"){const ts=topicStat(qs);if(ts.pct!==null)accTxt=' · নির্ভুলতা '+bn(ts.pct)+'%';}
         const dis=(nw===0);
-        h+='<label class="top"'+(dis?' style="opacity:.45"':'')+'><input type="checkbox" data-top="'+esc(s+"||"+t)+'"'+(c.topics[s+"||"+t]?" checked":"")+(dis?' disabled':'')+'><span data-notr>'+esc(tlabel(t))+'</span><small>মোট '+bn(qsAll.length)+'টি · মিলেছে '+bn(nw)+'টি'+accTxt+'</small></label>';
+        h+='<label class="top"'+(dis?' style="opacity:.45"':'')+'><input type="checkbox" data-top="'+esc(tk)+'"'+(c.topics[tk]?" checked":"")+(dis?' disabled':'')+'><span data-notr>'+esc(tlabel(t))+'</span><small>মোট '+bn(qsAll.length)+'টি · মিলেছে '+bn(nw)+'টি'+accTxt+'</small></label>';
       });
     });
     h+='</div></div>';
@@ -2190,7 +2214,7 @@ function home(){
 }
 function lsOn(kind,key){const m=V.lsel[kind];return !m||m[key]===undefined?true:!!m[key];}
 function matchFav(x,f){if(!S.fav[x.id])return false;return (!f||f==="fav"||f==="all")?true:(x.diff||"easy")===f;}
-function selIds(kind){return kind==="fav"?favMatchedPool().map(x=>x.id):Q.filter(x=>!!S[kind][x.id]&&lsOn(kind,x.s+"||"+x.t)).map(x=>x.id);}
+function selIds(kind){return kind==="fav"?favMatchedPool().map(x=>x.id):Q.filter(x=>!!S[kind][x.id]&&lsOn(kind,qTKey(x))).map(x=>x.id);}
 function listTab(kind){
   if(kind==="fav"){
     const c=V.cfg;let fDiff=V.favDiffFilter||"fav";if(fDiff==="all")fDiff="fav";
@@ -2213,14 +2237,14 @@ function listTab(kind){
     h+='<div class="row m-0"><label>টাইমার (প্রতি প্রশ্নে ৩০ সেকেন্ড)</label><input type="checkbox" data-cfg="timer"'+(c.timer?' checked':'')+'></div></div><div class="meta m-0" style="margin-top:6px">বিষয় ও টপিক বেছে নিন। প্রতিটি বিষয়ের পাশে চাইলে আলাদা প্রশ্ন সংখ্যা (অটো/কাস্টম) লিখতে পারেন।</div></div>';
     h+=topicSortSelect("topicSort",c.topicSort||"default",STU_SORT_OPTS);
     Object.keys(T).forEach(s=>{
-      const gs=Object.keys(T[s]),keys=[];gs.forEach(g=>Object.keys(T[s][g]).forEach(t=>keys.push(s+"||"+t)));
+      const gs=Object.keys(T[s]),keys=[];gs.forEach(g=>Object.keys(T[s][g]).forEach(t=>keys.push(tKey(s,g,t))));
       const allOn=keys.every(k=>lsOn("fav",k)),anyOn=keys.some(k=>lsOn("fav",k)),subMatch=pFav.filter(x=>x.s===s).length,subVal=(c.favSubN&&c.favSubN[s]!==undefined)?c.favSubN[s]:"",overMax=anyOn&&subVal!==""&&(+subVal>subMatch);
       const sk="fav||"+s,isOpen=!!(V.subOpen&&V.subOpen[sk]);
       h+='<div class="panel"><div class="sub" style="flex-wrap:wrap;justify-content:space-between"><div style="display:flex;gap:10px;align-items:center;flex:1;min-width:120px"><input type="checkbox" data-lkind="fav" data-lsub="'+esc(s)+'"'+(allOn?" checked":"")+'><button type="button" class="sub-tog" data-act="sub-tog" data-subkey="'+esc(sk)+'" aria-expanded="'+(isOpen?'true':'false')+'"><span data-notr>'+esc(s)+'</span><span class="sub-arr">'+(isOpen?'▲':'▼')+'</span></button></div><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><small style="color:var(--muted);font-weight:400">মিলেছে '+bn(subMatch)+'টি</small><input type="number" min="1" max="'+subMatch+'" data-favsubn="'+esc(s)+'" data-max="'+subMatch+'" value="'+esc(subVal)+'" placeholder="অটো" style="width:78px;padding:4px 6px"'+(!anyOn?' disabled':'')+'><small data-favsubwarn="'+esc(s)+'" style="color:var(--bad);font-weight:600;display:'+(overMax?'inline':'none')+'">সর্বোচ্চ '+bn(subMatch)+'টি</small></div></div><div class="sub-body" style="display:'+(isOpen?'block':'none')+'">';
       gs.forEach(g=>{
         if(g!==s)h+=groupHead(s,g,T,"fav",mFn);
         sortTopics(Object.keys(T[s][g]),t=>T[s][g][t],c.topicSort||"default").forEach(t=>{
-          const key=s+"||"+t,qsAll=T[s][g][t],qsM=qsAll.filter(mFn),dis=(qsM.length===0);
+          const key=tKey(s,g,t),qsAll=T[s][g][t],qsM=qsAll.filter(mFn),dis=(qsM.length===0);
           h+='<label class="top"'+(dis?' style="opacity:.45"':'')+'><input type="checkbox" data-lkind="fav" data-ltop="'+esc(key)+'"'+(lsOn("fav",key)&&!dis?" checked":"")+(dis?' disabled':'')+'><span data-notr>'+esc(tlabel(t))+'</span><small>মোট '+bn(qsAll.length)+'টি · মিলেছে '+bn(qsM.length)+'টি</small></label>';
         });
       });
@@ -2233,10 +2257,10 @@ function listTab(kind){
   const sel=selIds(kind),T=groupTree(all);
   h+='<div class="panel"><div class="row"><label>পরীক্ষার নাম</label><input type="text" id="lname" placeholder="যেমন: ভুল রিভিশন ১ (বাধ্যতামূলক)" value="'+esc(V.draft.lname||"")+'"></div><div class="row"><label>উত্তর কখন দেখাবে</label><select data-cfg="reveal"><option value="instant"'+(V.cfg.reveal==="instant"?" selected":"")+'>প্রতিটা প্রশ্নের পরপরই</option><option value="end"'+(V.cfg.reveal==="end"?" selected":"")+'>পরীক্ষা শেষ করার পর</option></select></div><div class="row"><label>টাইমার (প্রতি প্রশ্নে ৩০ সেকেন্ড)</label><input type="checkbox" data-cfg="timer"'+(V.cfg.timer?' checked':'')+'></div><div class="meta">বিষয় ও টপিক বেছে নিন। নির্বাচিত '+bn(sel.length)+'টি প্রশ্ন।</div></div>'+topicSortSelect("topicSort",V.cfg.topicSort||"default",STU_SORT_OPTS);
   Object.keys(T).forEach(s=>{
-    const gs=Object.keys(T[s]),keys=[];gs.forEach(g=>Object.keys(T[s][g]).forEach(t=>keys.push(s+"||"+t)));
+    const gs=Object.keys(T[s]),keys=[];gs.forEach(g=>Object.keys(T[s][g]).forEach(t=>keys.push(tKey(s,g,t))));
     const sk=kind+"||"+s,isOpen=!!(V.subOpen&&V.subOpen[sk]);
     h+='<div class="panel"><div class="sub"><input type="checkbox" data-lkind="'+kind+'" data-lsub="'+esc(s)+'"'+(keys.every(k=>lsOn(kind,k))?" checked":"")+'><button type="button" class="sub-tog" data-act="sub-tog" data-subkey="'+esc(sk)+'" aria-expanded="'+(isOpen?'true':'false')+'"><span data-notr>'+esc(s)+'</span><span class="sub-arr">'+(isOpen?'▲':'▼')+'</span></button></div><div class="sub-body" style="display:'+(isOpen?'block':'none')+'">';
-    gs.forEach(g=>{if(g!==s)h+=groupHead(s,g,T,kind);sortTopics(Object.keys(T[s][g]),t=>T[s][g][t],V.cfg.topicSort||"default").forEach(t=>{const key=s+"||"+t;h+='<label class="top"><input type="checkbox" data-lkind="'+kind+'" data-ltop="'+esc(key)+'"'+(lsOn(kind,key)?" checked":"")+'><span data-notr>'+esc(tlabel(t))+'</span><small>'+bn(T[s][g][t].length)+'টি</small></label>';});});
+    gs.forEach(g=>{if(g!==s)h+=groupHead(s,g,T,kind);sortTopics(Object.keys(T[s][g]),t=>T[s][g][t],V.cfg.topicSort||"default").forEach(t=>{const key=tKey(s,g,t);h+='<label class="top"><input type="checkbox" data-lkind="'+kind+'" data-ltop="'+esc(key)+'"'+(lsOn(kind,key)?" checked":"")+'><span data-notr>'+esc(tlabel(t))+'</span><small>'+bn(T[s][g][t].length)+'টি</small></label>';});});
     h+='</div></div>';
   });
   return h+'<button class="btn" data-go="exam" data-kind="'+kind+'"'+(sel.length?'':' disabled')+'>এগুলো দিয়ে পরীক্ষা শুরু করুন'+(V.cfg.timer&&sel.length?' ('+fmtSec(sel.length*SEC_PER_Q)+')':'')+'</button><button class="btn alt" data-go="browse" data-kind="'+kind+'"'+(sel.length?'':' disabled')+'>নির্বাচিতগুলো দেখুন</button>';
@@ -2380,7 +2404,7 @@ function renderWrongListUI(wr,exams,isAdminUser){
   const subMap={},topMap={};
   sortedWr.forEach(q=>{
     subMap[q.s]=(subMap[q.s]||0)+1;
-    const tk=q.s+"||"+q.t;
+    const tk=qTKey(q);
     topMap[tk]=(topMap[tk]||0)+1;
   });
   const subs=Object.keys(subMap).sort((a,b)=>subjRank(a)-subjRank(b));
@@ -2388,7 +2412,7 @@ function renderWrongListUI(wr,exams,isAdminUser){
   const curTop=V.usrTopic||"";
   const visibleWr=sortedWr.filter(q=>{
     if(curSub&&q.s!==curSub)return false;
-    if(curTop&&(q.s+"||"+q.t)!==curTop)return false;
+    if(curTop&&qTKey(q)!==curTop)return false;
     return true;
   });
 
@@ -2399,9 +2423,10 @@ function renderWrongListUI(wr,exams,isAdminUser){
   }
   h+='<div class="btn-row mb-10"><button class="btn alt sm" data-act="toggle-all-exp">'+(V.showAllExp?'সব ব্যাখ্যা বন্ধ করুন':'সব ব্যাখ্যা দেখুন')+'</button></div>';
   h+='<div class="meta" style="margin-bottom:4px"><b>বিষয় ফিল্টার:</b></div><div class="chips mt-0"><button class="chip" data-act="usr-subj" data-sub="" aria-pressed="'+(!curSub)+'">সব বিষয় ('+bn(sortedWr.length)+')</button>'+subs.map(s=>'<button class="chip" data-act="usr-subj" data-sub="'+esc(s)+'" aria-pressed="'+(curSub===s)+'"><span data-notr>'+esc(s)+'</span> ('+bn(subMap[s])+')</button>').join("")+'</div>';
-  const relevantTopics=Object.keys(topMap).filter(k=>!curSub||k.startsWith(curSub+"||")).sort((a,b)=>topMap[b]-topMap[a]);
+  const relevantTopics=Object.keys(topMap).filter(k=>!curSub||splitTKey(k).s===curSub).sort((a,b)=>topMap[b]-topMap[a]);
+  const dupLbl={};relevantTopics.forEach(k=>{const tl=tlabel(splitTKey(k).t);dupLbl[tl]=(dupLbl[tl]||0)+1;});
   if(relevantTopics.length>1){
-    h+='<div class="meta" style="margin-bottom:4px"><b>টপিক ফিল্টার:</b></div><div class="chips mt-0"><button class="chip" data-act="usrtop" data-key="" aria-pressed="'+(!curTop)+'">সব টপিক ('+bn(visibleWr.length)+')</button>'+relevantTopics.map(k=>'<button class="chip" data-act="usrtop" data-key="'+esc(k)+'" aria-pressed="'+(curTop===k)+'"><span data-notr>'+esc(tlabel(k.split("||")[1]))+'</span> ('+bn(topMap[k])+')</button>').join("")+'</div>';
+    h+='<div class="meta" style="margin-bottom:4px"><b>টপিক ফিল্টার:</b></div><div class="chips mt-0"><button class="chip" data-act="usrtop" data-key="" aria-pressed="'+(!curTop)+'">সব টপিক ('+bn(visibleWr.length)+')</button>'+relevantTopics.map(k=>{const p=splitTKey(k),tl=tlabel(p.t),lbl=(dupLbl[tl]>1&&p.g)?(p.g+' › '+tl):tl;return '<button class="chip" data-act="usrtop" data-key="'+esc(k)+'" aria-pressed="'+(curTop===k)+'"><span data-notr>'+esc(lbl)+'</span> ('+bn(topMap[k])+')</button>';}).join("")+'</div>';
   }
   h+='<p class="meta">সর্বশেষ ভুল করা প্রশ্ন সবার উপরে রাখা হয়েছে।</p>';
 
@@ -2437,11 +2462,11 @@ function mtWrongView(){
   return backBtn("wrongback")+'<h1>🏆 মডেল টেস্টের ভুল প্রশ্ন ('+bn(mtP.wrongList.length)+'টি)</h1><p class="meta">শুধু মডেল টেস্টগুলোতে সর্বশেষ ভুল থাকা প্রশ্নসমূহ।</p>'+renderWrongListUI(mtP.wrongList,mtP.items,false);
 }
 function weakTopicsFromSt(stMap){
-  const T=tree(),weak=[];
-  Object.keys(T).forEach(s=>Object.keys(T[s]).forEach(t=>{
-    let a=0,b=0;T[s][t].forEach(x=>{const st=stMap[x.id];if(st){a+=st[0];b+=st[1];}});
-    if(a+b>0){const p=Math.round(a/(a+b)*100);if(p<75)weak.push({s,t,pct:p,w:b,c:a,key:s+"||"+t});}
-  }));
+  const T=groupTree(),weak=[];
+  Object.keys(T).forEach(s=>Object.keys(T[s]).forEach(g=>Object.keys(T[s][g]).forEach(t=>{
+    let a=0,b=0;T[s][g][t].forEach(x=>{const st=stMap[x.id];if(st){a+=st[0];b+=st[1];}});
+    if(a+b>0){const p=Math.round(a/(a+b)*100);if(p<75)weak.push({s,g:normGrp(s,g),t,pct:p,w:b,c:a,key:tKey(s,g,t)});}
+  })));
   return weak.sort((x,y)=>x.pct-y.pct||y.w-x.w);
 }
 function renderWeakTopicsHtml(weak,isAdminUser,isMT){
@@ -2449,7 +2474,7 @@ function renderWeakTopicsHtml(weak,isAdminUser,isMT){
   let h='<div class="panel"><div style="font-weight:700;margin-bottom:6px">'+(isMT?'🏆 মডেল টেস্টে দুর্বল টপিক (< ৭৫%)':'⚠️ দুর্বল টপিক (< ৭৫%)')+'</div>';
   weak.slice(0,isAdminUser?6:4).forEach(wk=>{
     const isCrit=wk.pct<50,badge='<span class="weak-badge '+(isCrit?'crit':'warn')+'">'+(isCrit?'🔴':'🟡')+' '+bn(wk.pct)+'%</span>';
-    h+='<div class="weak-row"><div>'+badge+'<b data-notr>'+esc(tlabel(wk.t))+'</b><div class="meta m-0" style="margin-top:2px"><span data-notr>'+esc(wk.s)+'</span> · সঠিক '+bn(wk.c)+' · ভুল '+bn(wk.w)+'টি</div></div>'+(isAdminUser?'':'<button class="btn sm" data-act="weak-prac" data-key="'+esc(wk.key)+'">প্র্যাকটিস করুন</button>')+'</div>';
+    h+='<div class="weak-row"><div>'+badge+'<b data-notr>'+esc(tlabel(wk.t))+'</b><div class="meta m-0" style="margin-top:2px"><span data-notr>'+esc(wk.s)+(wk.g?' · '+esc(wk.g):'')+'</span> · সঠিক '+bn(wk.c)+' · ভুল '+bn(wk.w)+'টি</div></div>'+(isAdminUser?'':'<button class="btn sm" data-act="weak-prac" data-key="'+esc(wk.key)+'">প্র্যাকটিস করুন</button>')+'</div>';
   });
   return h+'</div>';
 }
@@ -2590,19 +2615,27 @@ function myReqsView(){
   });
   return h;
 }
-function groupedTopicOpts(sVal,curT){
-  const list=[];masterTopics().forEach(mt=>{if(mt.s===sVal&&!list.includes(mt.t))list.push(mt.t);});
+function groupedTopicOpts(sVal,curT,curG){
+  const items=[];
+  masterTopics().forEach(mt=>{
+    if(mt.s===sVal){
+      const g=mt.g||gname(mt),ng=normGrp(sVal,g),tl=tlabel(mt.t);
+      if(!items.some(x=>x.t===tl&&x.ng===ng))items.push({t:tl,g,ng});
+    }
+  });
   let h="";
-  if(curT&&!list.includes(curT))h+='<option value="'+esc(curT)+'" selected>'+esc(tlabel(curT))+'</option>';
+  const curTl=tlabel(curT||""),curNg=(curG!==undefined)?normGrp(sVal,curG):undefined;
+  const hasCur=curTl&&items.some(x=>x.t===curTl&&(curNg===undefined||x.ng===curNg));
+  if(curTl&&!hasCur){const ngC=normGrp(sVal,curG||gname({s:sVal,t:curT}));h+='<option value="'+esc(curTl)+'" data-g="'+esc(ngC)+'" selected>'+esc(curTl)+'</option>';}
   const grpOrder=[],byGrp={};
-  list.forEach(t=>{const g=gname({s:sVal,t});if(!byGrp[g]){byGrp[g]=[];grpOrder.push(g);}byGrp[g].push(t);});
+  items.forEach(x=>{const g=x.g||sVal;if(!byGrp[g]){byGrp[g]=[];grpOrder.push(g);}byGrp[g].push(x);});
   grpOrder.forEach(g=>{
-    const opts=byGrp[g].map(t=>'<option value="'+esc(t)+'"'+(t===curT?' selected':'')+'>'+esc(tlabel(t))+'</option>').join("");
+    const opts=byGrp[g].map(x=>{const sel=(x.t===curTl&&(curNg===undefined||x.ng===curNg));return '<option value="'+esc(x.t)+'" data-g="'+esc(x.ng)+'"'+(sel?' selected':'')+'>'+esc(x.t)+'</option>';}).join("");
     h+=(g!==sVal)?('<optgroup label="'+esc(g)+'">'+opts+'</optgroup>'):opts;
   });
   return h;
 }
-const reqTopicOpts=(sVal,curT)=>groupedTopicOpts(sVal,curT);
+const reqTopicOpts=(sVal,curT,curG)=>groupedTopicOpts(sVal,curT,curG);
 function syncReqExpTopic(sVal,tVal){
   const expEl=document.getElementById("r_exp");if(!expEl||!tVal)return;
   const hdr=(isEnglishSubj(sVal)?"Q: (":"প্রশ্ন: (")+tlabel(tVal)+")";
@@ -2611,10 +2644,10 @@ function syncReqExpTopic(sVal,tVal){
 }
 function reqEditForm(){
   const q=BY[V.reqId];if(!q)return '<p class="meta">প্রশ্নটি পাওয়া যায়নি।</p><button class="btn alt" id="req-cancel">ফিরে যান</button>';
-  const rDiff=q.diff||"easy",subs=[];
+  const rDiff=q.diff||"easy",subs=[],qG=normGrp(q.s,q.g||gname(q));
   masterTopics().forEach(mt=>{if(mt.s&&!subs.includes(mt.s))subs.push(mt.s);});if(q.s&&!subs.includes(q.s))subs.unshift(q.s);
   const subSel='<label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">বিষয় (Subject)</label><select id="r_s" data-notr style="width:100%;margin-top:4px">'+subs.map(s=>'<option value="'+esc(s)+'"'+(s===q.s?' selected':'')+'>'+esc(s)+'</option>').join("")+'</select>';
-  const topSel='<label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">টপিক (Topic)</label><select id="r_t" data-notr style="width:100%;margin-top:4px">'+reqTopicOpts(q.s,q.t)+'</select>';
+  const topSel='<label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">টপিক (Topic)</label><select id="r_t" data-notr style="width:100%;margin-top:4px">'+reqTopicOpts(q.s,q.t,qG)+'</select>';
   return '<h1>সংশোধন প্রস্তাব</h1><p class="meta">প্রশ্ন, অপশন, প্রতিষ্ঠান বা ব্যাখ্যায় ভুল থাকলে ঠিক করে অ্যাডমিনের কাছে পাঠান।</p><div class="panel">'+
     '<div class="grid2"><div>'+subSel+'</div><div>'+topSel+'</div></div><div style="margin-top:4px">'+area("প্রশ্ন (Question)","r_q",q.q,2)+'</div>'+
     '<div class="grid2" style="margin-top:4px"><div>'+fld("প্রতিষ্ঠান (যেমন: DU, BD Bank)","r_i",q.i||"")+'</div><div>'+fld("ইউনিট / পদ (যেমন: B Unit, Senior Officer)","r_u",q.u||"")+'</div></div><div class="grid2" style="margin-top:2px"><div>'+fld("সাল / ব্যাচ (যেমন: 19-20, 2023)","r_y",q.y||"")+'</div><div><label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">কঠিনতার স্তর</label><select id="r_diff" style="width:100%;margin-top:4px"><option value="easy"'+(rDiff==="easy"?' selected':'')+'>🟢 সহজ (Easy)</option><option value="medium"'+(rDiff==="medium"?' selected':'')+'>🟡 মাঝারি (Medium)</option><option value="hard"'+(rDiff==="hard"?' selected':'')+'>🔴 কঠিন (Hard)</option></select></div></div>'+
@@ -2628,18 +2661,19 @@ function submitEditReq(){
   if(!nq){alert(S.lang==="bn"?"প্রশ্ন ফাঁকা রাখা যাবে না।":"Question cannot be empty.");return;}
   if(po.err){alert(po.err);return;}
   const btn=document.getElementById("req-submit");if(btn)btn.disabled=true;
-  let finalS=gv("r_s")||q.s,finalT=gv("r_t")||q.t,rawExp=gv("r_exp");
-  if(finalT===q.t){
+  const rtEl=document.getElementById("r_t"),rtOpt=rtEl&&rtEl.options[rtEl.selectedIndex];
+  let finalS=gv("r_s")||q.s,finalT=gv("r_t")||tlabel(q.t),finalG=(rtOpt&&rtOpt.dataset&&rtOpt.dataset.g!==undefined)?rtOpt.dataset.g:normGrp(q.s,q.g||gname(q)),rawExp=gv("r_exp");
+  if(finalT===tlabel(q.t)){
     const mQ=rawExp.match(/^(?:Question-|Q\s*[-:]|প্রশ্ন\s*:)\s*\(([^)\r\n]+)\)/i);
-    if(mQ){const typ=normKey(mQ[1]),hit=masterTopics().find(mt=>mt.s===finalS&&(normKey(mt.t)===typ||normKey(tlabel(mt.t))===typ));if(hit)finalT=hit.t;}
+    if(mQ){const typ=normKey(mQ[1]),hit=masterTopics().find(mt=>mt.s===finalS&&(normKey(mt.t)===typ||normKey(tlabel(mt.t))===typ));if(hit){finalT=tlabel(hit.t);finalG=normGrp(finalS,hit.g||gname(hit));}}
   }
-  if(finalT!==q.t){
+  if(finalT!==tlabel(q.t)){
     const lines=rawExp.replace(/\r\n?/g,"\n").split("\n"),hdr=(isEnglishSubj(finalS)?"Q: (":"প্রশ্ন: (")+tlabel(finalT)+")";
     if(lines.length&&/^(?:Question-|Q\s*[-:]|প্রশ্ন\s*:)\s*\([^\r\n]*\)/i.test(lines[0].trim())){lines[0]=hdr;rawExp=lines.join("\r\n");}
   }
   const pExt=parseExplText(rawExp,q),ni=gv("r_i"),nu=gv("r_u"),ny=gv("r_y");
-  const proposed={q:nq,o:po.opts,a:ansIdx,s:finalS,t:finalT,i:ni,u:nu,y:ny,bn:pExt.bn,e:pExt.e,ex:pExt.ex,rule:pExt.rule,explText:rawExp,diff:gv("r_diff")||q.diff||"easy",verified:!!(document.getElementById("r_ver")||{}).checked};
-  DB.collection("editRequests").add({qid:q.id,uid:UID,email:((firebase.auth().currentUser)||{}).email||"",status:"pending",createdAt:Date.now(),note:gv("r_note"),topic:(gv("r_s")||q.s)+" – "+(gv("r_t")||q.t),original:{s:q.s,t:q.t,q:q.q,o:q.o,a:q.a,i:q.i||"",u:q.u||"",y:q.y||"",bn:q.bn||"",e:q.e||"",diff:q.diff||"easy",explText:composeExplText(q)},proposed})
+  const proposed={q:nq,o:po.opts,a:ansIdx,s:finalS,g:finalG,t:finalT,i:ni,u:nu,y:ny,bn:pExt.bn,e:pExt.e,ex:pExt.ex,rule:pExt.rule,explText:rawExp,diff:gv("r_diff")||q.diff||"easy",verified:!!(document.getElementById("r_ver")||{}).checked};
+  DB.collection("editRequests").add({qid:q.id,uid:UID,email:((firebase.auth().currentUser)||{}).email||"",status:"pending",createdAt:Date.now(),note:gv("r_note"),topic:finalS+" – "+finalT,original:{s:q.s,g:q.g||"",t:q.t,q:q.q,o:q.o,a:q.a,i:q.i||"",u:q.u||"",y:q.y||"",bn:q.bn||"",e:q.e||"",diff:q.diff||"easy",explText:composeExplText(q)},proposed})
     .then(()=>{alert(S.lang==="bn"?"সংশোধন প্রস্তাব অ্যাডমিনের কাছে পাঠানো হয়েছে।":"Edit request sent to admin.");stepBack();})
     .catch(err=>{if(btn)btn.disabled=false;alert((S.lang==="en"?"Failed to send: ":"পাঠানো যায়নি: ")+err.message);});
 }
@@ -2734,7 +2768,9 @@ function wordDiff(a,b){
 function reqFields(r){
   const cur=reqBefore(r),p=reqAfter(r),L=optL(),f=[];
   const add=(k,label,a,b,o)=>{const x=Object.assign({k,label,a,b,changed:nz(a)!==nz(b)},o||{});f.push(x);return x;};
-  if(cur.s!=null&&p.s!=null)add("s","বিষয়",cur.s,p.s);if(cur.t!=null&&p.t!=null)add("t","টপিক",cur.t,p.t);
+  if(cur.s!=null&&p.s!=null)add("s","বিষয়",cur.s,p.s);
+  if(p.g!=null&&(cur.g||p.g))add("g","গ্রুপ",normGrp(cur.s,cur.g||gname(cur)),normGrp(p.s||cur.s,p.g));
+  if(cur.t!=null&&p.t!=null)add("t","টপিক",cur.t,p.t);
   add("q","প্রশ্ন",cur.q,p.q!=null?p.q:cur.q,{text:true});
   for(let k=0;k<4;k++){const oa=(cur.o||[])[k]||"",ob=(p.o||cur.o||[])[k]||"";if(oa||ob)add("o"+k,"অপশন "+L[k],oa,ob,{text:true});}
   if(p.a!=null){const ca=cur.a==null?0:cur.a,po=p.o||cur.o||[];add("a","সঠিক উত্তর",L[ca]+") "+((cur.o||[])[ca]||""),L[p.a]+") "+(po[p.a]||""),{crit:true}).changed=(ca!==p.a);}
@@ -2743,7 +2779,7 @@ function reqFields(r){
 }
 function reqStale(r){
   const o=r.original,c=BY[r.qid];if(!o||!c)return false;
-  if((o.s!=null&&nz(o.s)!==nz(c.s))||(o.t!=null&&nz(o.t)!==nz(c.t))||nz(o.q)!==nz(c.q))return true;
+  if((o.s!=null&&nz(o.s)!==nz(c.s))||(o.g!=null&&nz(o.g)!==nz(c.g))||(o.t!=null&&nz(o.t)!==nz(c.t))||nz(o.q)!==nz(c.q))return true;
   for(let k=0;k<4;k++)if(nz((o.o||[])[k])!==nz((c.o||[])[k]))return true;
   return (o.a!=null&&o.a!==c.a)||nz(o.i)!==nz(c.i)||nz(o.u)!==nz(c.u)||nz(o.y)!==nz(c.y)||(o.diff||"easy")!==(c.diff||"easy")||explOf(o)!==explOf(c);
 }
@@ -2779,7 +2815,7 @@ function reqCard(r,info,histMode){
 }
 function mtRestoreReqsView(){
   const list=V.mtRestReqs||[];if(!list.length)return '<div class="panel meta">মডেল টেস্ট ফিরিয়ে আনার কোনো অনুরোধ নেই।</div>';
-  return list.map(r=>'<div class="card"><div class="tags"><span>🏆 মডেল টেস্ট রিস্টোর</span><span data-notr>'+esc(r.email||r.uid||"")+'</span><span>'+fmt(r.createdAt)+'</span></div><b data-notr>'+esc(r.title||"মডেল টেস্ট")+'</b><div class="meta" style="margin:4px 0">ট্র্যাশে গিয়েছিল: '+fmt(r.deletedAt||r.createdAt)+'</div><div class="btn-row"><button class="btn sm" data-act="mt-rest-app" data-rid="'+esc(r.rid)+'">✓ অনুমোদন ও ফিরিয়ে আনুন</button><button class="btn alt sm" data-act="mt-rest-rej" data-rid="'+esc(r.rid)+'" style="color:var(--bad)">✕ বাতিল</button></div></div>').join("");
+  return list.map(r=>'<div class="card"><div class="tags"><span>🏆 মডেল টেস্ট রিস্টোর</span><span data-notr>'+esc(r.email||r.uid||"")+'</span><span>'+fmt(r.createdAt)+'</span></div><b data-notr>'+esc(r.title||"মডেল টেস্ট")+'</b><div class="meta" style="margin:4px 0">ট্র্যাশে গিয়েছিল: '+fmt(r.deletedAt||r.createdAt)+'</div><div class="btn-row"><button class="btn sm" data-act="mt-rest-app" data-rid="'+esc(r.rid)+'">✓ অনুমোদন ও ফিরিয়ে আনুন</button><button type="button" class="btn alt sm" data-act="mt-rest-rej" data-rid="'+esc(r.rid)+'" style="color:var(--bad)">✕ বাতিল</button></div></div>').join("");
 }
 function admReqsView(){
   if(V.reqRev)return reqReviewView();
@@ -2823,8 +2859,8 @@ function reqFieldBlock(x){
   return '<div class="panel df-block"><div class="df-title">'+esc(x.label)+(x.crit?' <span class="chg-badge crit">⚠ গুরুত্বপূর্ণ</span>':'')+'</div><div class="df-row old"><span class="df-lbl">আগে</span><span data-notr>'+ao+'</span></div><div class="df-row new"><span class="df-lbl">পরে</span><span data-notr>'+bo+'</span></div></div>';
 }
 function reqEditBox(r,cur,p){
-  const id=r.rid,pDiff=p.diff||cur.diff||"easy";
-  return '<div class="edit-box"><b>প্রস্তাবিত মান (এডিট করে অনুমোদন করুন):</b><div class="grid2"><div>'+fld("বিষয়","rr_s_"+id,p.s||cur.s||"")+'</div><div>'+fld("টপিক","rr_t_"+id,p.t||cur.t||"")+'</div></div>'+area("প্রশ্ন","rr_q_"+id,p.q||"",2)+'<div class="grid2"><div>'+fld("প্রতিষ্ঠান","rr_i_"+id,p.i||"")+'</div><div>'+fld("ইউনিট / পদ","rr_u_"+id,p.u||"")+'</div></div><div class="grid2"><div>'+fld("সাল / ব্যাচ","rr_y_"+id,p.y||"")+'</div><div><label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">কঠিনতার স্তর</label><select id="rr_diff_'+id+'" style="width:100%;margin-top:4px"><option value="easy"'+(pDiff==="easy"?' selected':'')+'>🟢 সহজ (Easy)</option><option value="medium"'+(pDiff==="medium"?' selected':'')+'>🟡 মাঝারি (Medium)</option><option value="hard"'+(pDiff==="hard"?' selected':'')+'>🔴 কঠিন (Hard)</option></select></div></div>'+'<div class="row" style="margin-top:6px"><label>উত্তর যাচাই হয়েছে (অ্যাডমিন নিশ্চিত করুন)</label><input type="checkbox" id="rr_ver_'+id+'"'+((p.verified||(r.proposed&&r.proposed.verified))?' checked':'')+'></div>'+optEditGrid("rr_"+id,p.o||cur.o,p.a!=null?p.a:cur.a)+'<label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">সম্পূর্ণ ব্যাখ্যা</label>'+expFormatBar("rr_exp_"+id)+'<textarea id="rr_exp_'+id+'" rows="6">'+esc(p.explText||composeExplText(p))+'</textarea><button class="btn" data-act="req-approve" data-rid="'+esc(id)+'">✓ এডিট সহ অনুমোদন ও সেভ</button></div>';
+  const id=r.rid,pDiff=p.diff||cur.diff||"easy",curG=p.g!=null?p.g:(cur.g||"");
+  return '<div class="edit-box"><b>প্রস্তাবিত মান (এডিট করে অনুমোদন করুন):</b><div class="grid2"><div>'+fld("বিষয়","rr_s_"+id,p.s||cur.s||"")+'</div><div>'+fld("গ্রুপ (ঐচ্ছিক)","rr_g_"+id,curG)+'</div></div>'+fld("টপিক","rr_t_"+id,p.t||cur.t||"")+area("প্রশ্ন","rr_q_"+id,p.q||"",2)+'<div class="grid2"><div>'+fld("প্রতিষ্ঠান","rr_i_"+id,p.i||"")+'</div><div>'+fld("ইউনিট / পদ","rr_u_"+id,p.u||"")+'</div></div><div class="grid2"><div>'+fld("সাল / ব্যাচ","rr_y_"+id,p.y||"")+'</div><div><label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">কঠিনতার স্তর</label><select id="rr_diff_'+id+'" style="width:100%;margin-top:4px"><option value="easy"'+(pDiff==="easy"?' selected':'')+'>🟢 সহজ (Easy)</option><option value="medium"'+(pDiff==="medium"?' selected':'')+'>🟡 মাঝারি (Medium)</option><option value="hard"'+(pDiff==="hard"?' selected':'')+'>🔴 কঠিন (Hard)</option></select></div></div>'+'<div class="row" style="margin-top:6px"><label>উত্তর যাচাই হয়েছে (অ্যাডমিন নিশ্চিত করুন)</label><input type="checkbox" id="rr_ver_'+id+'"'+((p.verified||(r.proposed&&r.proposed.verified))?' checked':'')+'></div>'+optEditGrid("rr_"+id,p.o||cur.o,p.a!=null?p.a:cur.a)+'<label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">সম্পূর্ণ ব্যাখ্যা</label>'+expFormatBar("rr_exp_"+id)+'<textarea id="rr_exp_'+id+'" rows="6">'+esc(p.explText||composeExplText(p))+'</textarea><button class="btn" data-act="req-approve" data-rid="'+esc(id)+'">✓ এডিট সহ অনুমোদন ও সেভ</button></div>';
 }
 function reqReviewView(){
   const back=backBtn("req-back","তালিকায় ফিরুন"),r=reqFind(V.reqRev);
@@ -2855,7 +2891,8 @@ function reqCommitApproval(r,cur,updated,label){
     RAW[cur.id]=after;logChanges([{id:cur.id,before,after}],label);updated.id=cur.id;
     const arr=Q.filter(x=>x.id!==cur.id);arr.push(updated);arr.sort((a,b)=>(a.ord||0)-(b.ord||0));
     setQuestions(arr);syncQuestionCache();bumpQMeta(now,scChg);
-    if(TOPIC_LIST.length&&!TOPIC_LIST.some(it=>it.s===updated.s&&it.t===updated.t)){TOPIC_LIST.push({s:updated.s,t:updated.t});saveTopicConfig();}
+    const uk=qTKey(updated);
+    if(TOPIC_LIST.length&&!TOPIC_LIST.some(it=>tKey(it.s,it.g||gname(it),tlabel(it.t))===uk)){TOPIC_LIST.push({s:updated.s,g:normGrp(updated.s,updated.g||gname(updated)),t:tlabel(updated.t)});saveTopicConfig();}
     return DB.collection("editRequests").doc(rid).update({status:"approved",reviewedAt:Date.now(),final:after});
   }).then(()=>{V.editReqs=V.editReqs.filter(x=>x.rid!==rid);V.pendingCnt=V.editReqs.length;delete V.reqSel[rid];});
 }
@@ -2865,8 +2902,9 @@ function approveReq(rid){
   if(reqInfo(r).stale&&!confirm("⚠ request দেওয়ার পর এই প্রশ্ন বদলেছে।\nঅনুমোদন করলে এখনকার প্রশ্নের জায়গায় প্রস্তাবিত মানগুলো বসে যাবে। এগিয়ে যাবেন?"))return;
   const nq=gv("rr_q_"+rid),o4=[0,1,2,3].map(k=>gv("rr_"+rid+"_o"+k)),radEl=document.querySelector("input[name='rr_"+rid+"_ans_rad']:checked"),na=radEl?+radEl.value:0,po=parseOpts(o4,na);
   if(!nq){alert("প্রশ্ন ফাঁকা রাখা যাবে না।");return;}if(po.err){alert(po.err);return;}
+  const rrS=gv("rr_s_"+rid)||cur.s,rrT=gv("rr_t_"+rid)||cur.t,rrG=normGrp(rrS,gv("rr_g_"+rid));
   const ni=gv("rr_i_"+rid),nu=gv("rr_u_"+rid),ny=gv("rr_y_"+rid),rawExp=gv("rr_exp_"+rid),pExt=parseExplText(rawExp,cur),now=nextUpd(),vc=document.getElementById("rr_ver_"+rid);
-  const updated=Object.assign({},cur,{s:gv("rr_s_"+rid)||cur.s,t:gv("rr_t_"+rid)||cur.t,q:nq,o:po.opts,a:na,i:ni,u:nu,y:ny,bn:pExt.bn,e:pExt.e,ex:pExt.ex,rule:pExt.rule,explText:rawExp,diff:gv("rr_diff_"+rid)||(r.proposed&&r.proposed.diff)||cur.diff||"easy",v:(vc?vc.checked:!!(r.proposed&&r.proposed.verified))?0:1,upd:now});
+  const updated=Object.assign({},cur,{s:rrS,g:rrG,t:rrT,q:nq,o:po.opts,a:na,i:ni,u:nu,y:ny,bn:pExt.bn,e:pExt.e,ex:pExt.ex,rule:pExt.rule,explText:rawExp,diff:gv("rr_diff_"+rid)||(r.proposed&&r.proposed.diff)||cur.diff||"easy",v:(vc?vc.checked:!!(r.proposed&&r.proposed.verified))?0:1,upd:now});
   reqCommitApproval(r,cur,updated,"অনুরোধ অনুমোদন: "+nq.slice(0,35)).then(()=>{alert("প্রশ্ন আপডেট এবং অনুমোদন করা হয়েছে।");if(V.reqRev===rid){V.reqRev=null;stepBack();}else render();}).catch(err=>alert("সমস্যা: "+err.message));
 }
 function rejectReq(rid){
@@ -3016,13 +3054,24 @@ function impIdModeBoxHtml(){
     '</div>';
 }
 function planImport(arr,label){
-  const byId={},byKey={},bySim={},mMap={},items=[],seenB={},seenS={},seqsI={},topicMap={};let maxOrd=0;
+  const byId={},byKey={},bySim={},mMap={},m2Map={},items=[],seenB={},seenS={},seqsI={},topicMap={};let maxOrd=0;
   Q.forEach(x=>{byId[x.id]=x;byKey[normKey((x.q||"")+"|"+(x.o||[]).join("|"))]=x;bySim[fullSimKey(x.q,x.o)]=x;if((x.ord||0)>maxOrd)maxOrd=x.ord||0;});
-  masterTopics().forEach(mt=>{mMap[normKey(mt.s)+"||"+normKey(mt.t)]=mt;});
+  masterTopics().forEach(mt=>{
+    const mg=normGrp(mt.s,mt.g||gname(mt)),tl=tlabel(mt.t);
+    mMap[normKey(mt.s)+"||"+normKey(mg)+"||"+normKey(tl)]={s:mt.s,g:mg,t:tl};
+    const k2=normKey(mt.s)+"||"+normKey(tl);
+    m2Map[k2]=(m2Map[k2]===undefined)?{s:mt.s,g:mg,t:tl}:null;
+  });
   arr.forEach((rawX,idx)=>{
-    const x=Object.assign({},rawX);x.s=String(x.s||"").trim();x.t=String(x.t||"").trim();
-    const matchedTop=mMap[normKey(x.s)+"||"+normKey(x.t)],unmapped=!matchedTop;if(matchedTop){x.s=matchedTop.s;x.t=matchedTop.t;}
-    const origKey=x.s+"||"+x.t;if(unmapped&&!topicMap[origKey])topicMap[origKey]=(x.s&&x.t)?"__new__":"";
+    const x=Object.assign({},rawX);
+    x.s=String(x.s||"").trim();x.g=String(x.g||"").trim();x.t=String(x.t||"").trim();
+    if(!x.g){const sp=splitGroup(x.t);if(sp.g){x.g=sp.g;x.t=sp.t;}}
+    x.g=normGrp(x.s,x.g);
+    const matchedTop=mMap[normKey(x.s)+"||"+normKey(x.g)+"||"+normKey(x.t)]||(!x.g&&m2Map[normKey(x.s)+"||"+normKey(x.t)])||null;
+    const unmapped=!matchedTop;
+    if(matchedTop){x.s=matchedTop.s;x.t=matchedTop.t;x.g=normGrp(x.s,x.g||matchedTop.g);}
+    if(!x.g)delete x.g;
+    const origKey=tKey(x.s,x.g||"",x.t);if(unmapped&&!topicMap[origKey])topicMap[origKey]=(x.s&&x.t)?"__new__":"";
     const key=normKey((x.q||"")+"|"+((x.o||[]).join("|"))),sk=fullSimKey(x.q,x.o);
     if(seenB[key]||seenS[sk]){items.push({i:idx,id:x.id||"",json:x,cur:null,status:"dup",diffs:[],dupId:"এই তালিকার মধ্যেই আরেকবার আছে"});return;}
     seenB[key]=1;seenS[sk]=1;
@@ -3036,10 +3085,13 @@ function planImport(arr,label){
         const oldSrc={i:cur.i||"",u:cur.u||"",y:cur.y||""},nwSrc={i:String(x.i||"").trim(),u:String(x.u||"").trim(),y:String(x.y||"").trim()};
         if(!impSame(oldSrc,nwSrc))diffs.push({f:"src",old:oldSrc,nw:nwSrc,choice:!(oldSrc.i||oldSrc.u||oldSrc.y)?"take":"keep"});
       }
-      IMP_FIELDS.forEach(f=>{if(j[f]!==undefined&&!impSame(cur[f],j[f]))diffs.push({f,old:cur[f],nw:j[f],choice:(cur[f]===undefined||cur[f]===null||cur[f]===""||(Array.isArray(cur[f])&&!cur[f].length))?"take":"keep"});});
+      IMP_FIELDS.forEach(f=>{
+        if(f==="g"&&!j.g&&!cur.g)return;
+        if(j[f]!==undefined&&!impSame(cur[f],j[f]))diffs.push({f,old:cur[f],nw:j[f],choice:(cur[f]===undefined||cur[f]===null||cur[f]===""||(Array.isArray(cur[f])&&!cur[f].length))?"take":"keep"});
+      });
       status=diffs.length?"changed":"same";
     }
-    items.push({i:idx,id,json:j,cur,status,diffs,unmapped,origKey,origS:x.s,origT:x.t});
+    items.push({i:idx,id,json:j,cur,status,diffs,unmapped,origKey,origS:x.s,origG:x.g||"",origT:x.t});
   });
   const plan={items,label:label||"JSON ইমপোর্ট",topicMap,customPfx:{},show:{},showAll:false,editIdx:null,expEdit:{},idMode:"max"};
   impRecalcNewIds(plan);
@@ -3052,10 +3104,16 @@ function admImportText(){
   const nm=gv("imp-name")||V.draft.impName||"JSON ইমপোর্ট";
   V.imp=planImport(arr,nm);V.impF="all";render();
 }
-function resolvedItemSubj(x){if(x.unmapped&&V.imp&&V.imp.topicMap){const m=V.imp.topicMap[x.origKey];if(m&&m!=="__new__")return m.split("||")[0];}return x.json.s||"";}
+function resolvedItemSubj(x){if(x.unmapped&&V.imp&&V.imp.topicMap){const m=V.imp.topicMap[x.origKey];if(m&&m!=="__new__")return splitTKey(m).s;}return x.json.s||"";}
 function activeUnknownSubs(){const need=[];if(!V.imp)return need;V.imp.items.forEach(x=>{if(x.status==="new"&&!x.skipNew&&!x.json.id){const s=resolvedItemSubj(x);if(s&&!idPrefix(s)&&!need.includes(s))need.push(s);}});return need;}
-const IMP_LABELS={s:"বিষয়",t:"টপিক",q:"প্রশ্ন",o:"অপশন",a:"সঠিক উত্তর",src:"সোর্স (প্রতিষ্ঠান · ইউনিট · সাল)",diff:"কঠিনতা",bn:"অর্থ",e:"সংক্ষিপ্ত ব্যাখ্যা",ex:"উদাহরণ",rule:"নোট",v:"যাচাই"};
+const IMP_LABELS={s:"বিষয়",g:"গ্রুপ",t:"টপিক",q:"প্রশ্ন",o:"অপশন",a:"সঠিক উত্তর",src:"সোর্স (প্রতিষ্ঠান · ইউনিট · সাল)",diff:"কঠিনতা",bn:"অর্থ",e:"সংক্ষিপ্ত ব্যাখ্যা",ex:"উদাহরণ",rule:"নোট",v:"যাচাই"};
 function impEffSubj(x){const d=x.cur&&(x.diffs||[]).find(z=>z.f==="s");return d?(d.choice==="keep"?d.old:d.nw):(x.json.s||"");}
+function impEffGroup(x){
+  const effS=impEffSubj(x),d=x.cur&&(x.diffs||[]).find(z=>z.f==="g");
+  if(d)return normGrp(effS,d.choice==="keep"?d.old:d.nw);
+  if(x.json.g!==undefined)return normGrp(effS,x.json.g);
+  return normGrp(effS,x.cur?(x.cur.g||gname(x.cur)):gname({s:effS,t:impEffTopic(x)}));
+}
 function impEffTopic(x){const d=x.cur&&(x.diffs||[]).find(z=>z.f==="t");return d?(d.choice==="keep"?d.old:d.nw):(x.json.t||"");}
 function impEffObj(x){
   if(!x.cur)return x.json;
@@ -3087,38 +3145,45 @@ function impFormatVal(f,val,qObj){
   if(f==="diff")return diffLbl(val||"easy");
   return typeof val==="object"?JSON.stringify(val):(val==null?"":String(val));
 }
-function impApplyTopicToItem(x,newT){
+function impApplyTopicToItem(x,newT,newG){
   if(!x||!newT)return;
-  const effS=impEffSubj(x),isMaster=masterTopics().some(mt=>normKey(mt.s)===normKey(effS)&&normKey(mt.t)===normKey(newT));
+  const effS=impEffSubj(x);
+  let finalG;
+  if(newG!==undefined){finalG=normGrp(effS,newG);}
+  else if(x.customT===newT&&x.customG!==undefined){finalG=normGrp(effS,x.customG);}
+  else if(x.origT===newT&&!masterTopics().some(m=>normKey(m.s)===normKey(effS)&&normKey(normGrp(effS,m.g||gname(m)))===normKey(x.origG||"")&&normKey(tlabel(m.t))===normKey(newT))){finalG=normGrp(effS,x.origG||"");}
+  else{const mt=masterTopics().find(m=>normKey(m.s)===normKey(effS)&&normKey(tlabel(m.t))===normKey(newT));finalG=mt?normGrp(effS,mt.g||gname(mt)):"";}
+  const isMaster=masterTopics().some(mt=>normKey(mt.s)===normKey(effS)&&normKey(normGrp(effS,mt.g||gname(mt)))===normKey(finalG)&&normKey(tlabel(mt.t))===normKey(newT));
   x.unmapped=!isMaster;
   if(x.cur){
     let dt=(x.diffs||[]).find(d=>d.f==="t");
-    if(x.cur.t===newT){
-      x.json.t=newT;
-      if(dt){x.diffs=x.diffs.filter(d=>d!==dt);}
-      if(!x.diffs.length)x.status="same";
-    }else{
-      x.json.t=newT;
-      if(!dt){dt={f:"t",old:x.cur.t,nw:newT,choice:"take"};x.diffs.push(dt);}
-      else{dt.nw=newT;dt.choice="take";}
-      x.status="changed";
-    }
-  }else{x.json.t=newT;}
+    if(x.cur.t===newT){x.json.t=newT;if(dt)x.diffs=x.diffs.filter(d=>d!==dt);}
+    else{x.json.t=newT;if(!dt){dt={f:"t",old:x.cur.t,nw:newT,choice:"take"};x.diffs.push(dt);}else{dt.nw=newT;dt.choice="take";}}
+    let dg=(x.diffs||[]).find(d=>d.f==="g");
+    const curG=normGrp(effS,x.cur.g||"");
+    if(curG===finalG){if(finalG)x.json.g=finalG;else delete x.json.g;if(dg)x.diffs=x.diffs.filter(d=>d!==dg);}
+    else{if(finalG)x.json.g=finalG;else delete x.json.g;if(!dg){dg={f:"g",old:curG,nw:finalG,choice:"take"};x.diffs.push(dg);}else{dg.nw=finalG;dg.choice="take";}}
+    x.status=x.diffs.length?"changed":"same";
+  }else{
+    x.json.t=newT;if(finalG)x.json.g=finalG;else delete x.json.g;
+  }
   impSyncExpOnTopic(x);
 }
 function impTopicSelectHtml(x){
-  const curS=impEffSubj(x),curT=impEffTopic(x),mList=masterTopics().filter(mt=>mt.s===curS);
-  const origInM=!!(x.origT&&mList.some(mt=>mt.t===x.origT));
-  const custInM=!!(x.customT&&mList.some(mt=>mt.t===x.customT));
-  const curInList=!!(curT&&(mList.some(mt=>mt.t===curT)||(!origInM&&curT===x.origT)||(!custInM&&curT===x.customT)));
+  const curS=impEffSubj(x),curG=impEffGroup(x),curT=tlabel(impEffTopic(x)),mList=masterTopics().filter(mt=>mt.s===curS);
+  const origNg=normGrp(curS,x.origG||""),origTl=tlabel(x.origT||"");
+  const origInM=!!(origTl&&mList.some(mt=>tlabel(mt.t)===origTl&&normGrp(curS,mt.g||gname(mt))===origNg));
+  const custNg=normGrp(curS,x.customG||""),custTl=tlabel(x.customT||"");
+  const custInM=!!(custTl&&mList.some(mt=>tlabel(mt.t)===custTl&&normGrp(curS,mt.g||gname(mt))===custNg));
+  const curInList=!!(curT&&(mList.some(mt=>tlabel(mt.t)===curT&&normGrp(curS,mt.g||gname(mt))===curG)||(!origInM&&curT===origTl&&curG===origNg)||(!custInM&&curT===custTl&&curG===custNg)));
   let h='<select class="tag-diff" data-act="imp-qtop" data-i="'+x.i+'" data-notr style="font-weight:600;padding:2px 8px;border-radius:8px;max-width:220px">';
-  if(x.origT&&!origInM)h+='<option value="'+esc(x.origT)+'"'+(curT===x.origT?' selected':'')+'>★ নতুন: '+esc(x.origT)+'</option>';
-  if(x.customT&&!custInM&&x.customT!==x.origT)h+='<option value="'+esc(x.customT)+'"'+(curT===x.customT?' selected':'')+'>★ কাস্টম: '+esc(x.customT)+'</option>';
-  if(curT&&!curInList)h+='<option value="'+esc(curT)+'" selected>★ '+esc(curT)+'</option>';
+  if(origTl&&!origInM)h+='<option value="'+esc(origTl)+'" data-g="'+esc(origNg)+'"'+(curT===origTl&&curG===origNg?' selected':'')+'>★ নতুন: '+esc(origTl)+(origNg?' ('+esc(origNg)+')':'')+'</option>';
+  if(custTl&&!custInM&&(custTl!==origTl||custNg!==origNg))h+='<option value="'+esc(custTl)+'" data-g="'+esc(custNg)+'"'+(curT===custTl&&curG===custNg?' selected':'')+'>★ কাস্টম: '+esc(custTl)+(custNg?' ('+esc(custNg)+')':'')+'</option>';
+  if(curT&&!curInList)h+='<option value="'+esc(curT)+'" data-g="'+esc(curG)+'" selected>★ '+esc(curT)+(curG?' ('+esc(curG)+')':'')+'</option>';
   const grpOrder=[],byGrp={};
-  mList.forEach(mt=>{const g=gname(mt);if(!byGrp[g]){byGrp[g]=[];grpOrder.push(g);}byGrp[g].push(mt);});
+  mList.forEach(mt=>{const g=mt.g||gname(mt);if(!byGrp[g]){byGrp[g]=[];grpOrder.push(g);}byGrp[g].push(mt);});
   grpOrder.forEach(g=>{
-    const opts=byGrp[g].map(mt=>'<option value="'+esc(mt.t)+'"'+(mt.t===curT?' selected':'')+'>'+esc(tlabel(mt.t))+'</option>').join("");
+    const ng=normGrp(curS,g),opts=byGrp[g].map(mt=>{const tl=tlabel(mt.t);return '<option value="'+esc(tl)+'" data-g="'+esc(ng)+'"'+(tl===curT&&ng===curG?' selected':'')+'>'+esc(tl)+'</option>';}).join("");
     h+=(g!==curS)?('<optgroup label="'+esc(g)+'">'+opts+'</optgroup>'):opts;
   });
   return h+'<option value="__imp_new__">+ নতুন টপিক/গ্রুপ লিখুন…</option></select>';
@@ -3169,11 +3234,11 @@ function impView(){
   else if(shown.length>100)h+='<div class="meta">প্রথম ১০০টি প্রিভিউ দেখাচ্ছে (ইমপোর্ট করলে নির্বাচিত সব '+bn(shown.length)+'টিই সেভ হবে)।</div>';
   shown.slice(0,100).forEach(x=>{
     const k=x.i,tag={new:"নতুন",changed:"বদলাবে",same:"অপরিবর্তিত",locked:"তালা লাগানো (বদলাবে না)",dup:"সম্ভাব্য ডুপ্লিকেট (বাদ)"}[x.status];
-    const effQ=impEffObj(x),subRes=impEffSubj(x),effT=impEffTopic(x),pfxShown=x.id||(idPrefix(subRes)?idPrefix(subRes)+"…":(V.imp.customPfx[subRes]?V.imp.customPfx[subRes]+"…":"অক্ষর দিন"));
-    const isUnm=!masterTopics().some(mt=>normKey(mt.s)===normKey(subRes)&&normKey(mt.t)===normKey(effT));
+    const effQ=impEffObj(x),subRes=impEffSubj(x),effG=impEffGroup(x),effT=tlabel(impEffTopic(x)),pfxShown=x.id||(idPrefix(subRes)?idPrefix(subRes)+"…":(V.imp.customPfx[subRes]?V.imp.customPfx[subRes]+"…":"অক্ষর দিন"));
+    const isUnm=!masterTopics().some(mt=>normKey(mt.s)===normKey(subRes)&&normKey(normGrp(subRes,mt.g||gname(mt)))===normKey(effG)&&normKey(tlabel(mt.t))===normKey(effT));
     const cardBorder=isUnm?'border:1.5px solid var(--warn);background:var(--warnbg)':(x.status==="changed"?'border-color:var(--accent)':'');
     const isShow=(V.imp.show&&V.imp.show[k]!==undefined)?!!V.imp.show[k]:!!V.imp.showAll,expSide=(V.imp.expEdit&&V.imp.expEdit[k])||null;
-    h+='<div class="card" style="'+cardBorder+'"><div class="tags"><span>'+tag+'</span><span data-impid="'+k+'" data-notr>'+esc(pfxShown)+'</span><span data-notr>'+esc(subRes)+'</span>'+impTopicSelectHtml(x)+srcTag(effQ)+diffBadgeHtml(effQ.diff||"easy")+(isUnm?'<span class="warn-badge">★ নতুন টপিক</span>':'')+'</div>';
+    h+='<div class="card" style="'+cardBorder+'"><div class="tags"><span>'+tag+'</span><span data-impid="'+k+'" data-notr>'+esc(pfxShown)+'</span><span data-notr>'+esc(subRes)+'</span>'+(effG&&effG!==subRes?'<span data-notr>'+esc(effG)+'</span>':'')+impTopicSelectHtml(x)+srcTag(effQ)+diffBadgeHtml(effQ.diff||"easy")+(isUnm?'<span class="warn-badge">★ নতুন টপিক</span>':'')+'</div>';
     if(V.imp.topEdit&&V.imp.topEdit.i===k){const te=V.imp.topEdit;h+='<div class="edit-box" style="margin:6px 0"><div class="grid2"><div>'+suggFld("গ্রুপ (ঐচ্ছিক)","imp_ng_"+k,te.g||"","sugg-impng")+'</div><div>'+fld("নতুন টপিকের নাম","imp_nt_"+k,te.t||"")+'</div></div><div class="btn-row"><button type="button" class="btn sm" data-act="imp-nt-save" data-i="'+k+'">✓ সেভ</button><button type="button" class="btn alt sm" data-act="imp-nt-cancel" data-i="'+k+'">বাতিল</button></div></div>';}
     h+='<p class="q" style="font-size:16px;margin:4px 0 6px">'+qHtml(effQ.q||"")+'</p>';
     if(x.status==="new")h+='<div class="row"><label><input type="radio" name="impnew_'+k+'" data-impnew="1" data-i="'+k+'" value="take"'+(!x.skipNew?' checked':'')+'> নিন</label><label style="margin-left:12px"><input type="radio" name="impnew_'+k+'" data-impnew="1" data-i="'+k+'" value="skip"'+(x.skipNew?' checked':'')+'> বাতিল</label></div>';
@@ -3237,13 +3302,15 @@ function impApply(){
   if(useSeq&&RAW)Object.keys(RAW).forEach(k=>{if(RAW[k]&&!RAW[k].deleted)usedIds[k]=1;});
   V.imp.items.forEach(x=>{if(x.cur&&x.id)usedIds[x.id]=1;if(x.status==="new"&&!x.skipNew&&x.json&&x.json.id)usedIds[x.json.id]=1;});
   V.imp.items.forEach(x=>{
-    const finalS=x.json.s,finalT=x.json.t;
+    const finalS=x.json.s,finalT=x.json.t,finalG=normGrp(finalS,x.json.g||"");
     if(x.unmapped&&((x.status==="new"&&!x.skipNew)||(x.status==="changed"&&x.diffs.some(d=>d.f==="t"&&d.choice==="take")))){
-      if(!newTops.some(nt=>nt.s===finalS&&nt.t===finalT))newTops.push({s:finalS,t:finalT});
+      const nk=tKey(finalS,finalG,finalT);
+      if(!newTops.some(nt=>tKey(nt.s,nt.g,nt.t)===nk))newTops.push({s:finalS,g:finalG,t:finalT});
     }
     if(x.status==="new"){
       if(x.skipNew)return;
       const objN=Object.assign({},x.json,{s:finalS,t:finalT});
+      if(finalG)objN.g=finalG;else delete objN.g;
       if(!objN.diff)objN.diff="easy";
       let nid=(x.json&&x.json.id)||"";
       if(!nid||outUsed[nid])nid=newQId(finalS,seqs,V.imp.customPfx,usedIds,useSeq);
@@ -3252,7 +3319,11 @@ function impApply(){
       return;
     }
     if(x.status==="same"){
-      if(x.choiceSame==="take")out.push(Object.assign({},x.cur,x.json,{id:x.id,s:finalS,t:finalT}));
+      if(x.choiceSame==="take"){
+        const objS=Object.assign({},x.cur,x.json,{id:x.id,s:finalS,t:finalT});
+        if(finalG)objS.g=finalG;else delete objS.g;
+        out.push(objS);
+      }
       return;
     }
     if(x.status!=="changed"||(!x.diffs.some(d=>d.choice==="take")&&!x.curEdited))return;
@@ -3262,6 +3333,8 @@ function impApply(){
       if(d.f==="src"&&v){obj.i=v.i||"";obj.u=v.u||"";obj.y=v.y||"";}
       else obj[d.f]=v;
     });
+    obj.g=normGrp(obj.s,obj.g||"");
+    if(!obj.g)delete obj.g;
     obj.id=x.id;
     out.push(obj);
   });
@@ -3269,7 +3342,7 @@ function impApply(){
   if(!confirm("'"+impLabel+"' নামে "+out.length+"টি প্রশ্ন ডেটাবেসে লেখা হবে। চালিয়ে যাবেন?"))return;
   if(newTops.length&&TOPIC_LIST.length){
     let chg=false;
-    newTops.forEach(nt=>{if(!TOPIC_LIST.some(it=>it.s===nt.s&&it.t===nt.t)){TOPIC_LIST.push(nt);chg=true;}});
+    newTops.forEach(nt=>{const nk=tKey(nt.s,nt.g,nt.t);if(!TOPIC_LIST.some(it=>tKey(it.s,it.g||gname(it),tlabel(it.t))===nk)){TOPIC_LIST.push(nt);chg=true;}});
     if(chg)saveTopicConfig();
   }
   V.imp=null;writeAll(out,impLabel,false,true);
@@ -3290,14 +3363,10 @@ function checkAdminDup(){
 }
 function admSave(){
   const isNew=V.edit==="new";let id=isNew?"":V.edit;const old=isNew?{}:(BY[V.edit]||{}),sVal=gv("a_s");
-  const a_tEl=document.getElementById("a_t");let tVal=a_tEl?a_tEl.value:gv("a_t");
+  const a_tEl=document.getElementById("a_t");let gVal=normGrp(sVal,gv("a_g")),tVal=a_tEl?a_tEl.value:gv("a_t");
   if(tVal==="__new__"){
-    const gCustom=gv("a_g_custom"),tCustom=gv("a_t_custom");
-    if(!tCustom){alert("নতুন টপিকের নাম লিখুন।");return;}
-    tVal=(gCustom&&!splitGroup(tCustom).g)?joinGroupTopic(gCustom,tCustom):tCustom;
-    if(sVal==="English"&&!splitGroup(tVal).g&&!/^Literature$/i.test(tVal)){
-      tVal="Grammar: "+tVal;
-    }
+    tVal=gv("a_t_custom");
+    if(!tVal){alert("নতুন টপিকের নাম লিখুন।");return;}
   }
   const q=gv("a_q");
   if(!sVal||!tVal){alert("বিষয় ও টপিক নির্বাচন করুন।");return;}if(!q){alert("প্রশ্ন ফাঁকা রাখা যাবে না।");return;}
@@ -3311,18 +3380,19 @@ function admSave(){
   if(po.err){alert(po.err);return;}const o=po.opts;
   if(isNew){
     const fsk=fullSimKey(q,o),qsk=simKey(q),ask=simKey(o[ansIdx]||""),exact=Q.find(x=>fullSimKey(x.q,x.o)===fsk||(x._sim===qsk&&simKey((x.o||[])[x.a]||"")===ask));
-    if(exact&&!confirm("⚠️ সতর্কতা: এই প্রশ্নটি আগে থেকেই ডেটাবেসে আছে!\r\n\r\nটপিক: "+exact.s+" – "+exact.t+"\r\nপ্রশ্ন: "+exact.q+"\r\n\r\nতবুও কি নতুন প্রশ্ন হিসেবে সেভ করবেন?"))return;
+    if(exact&&!confirm("⚠️ সতর্কতা: এই প্রশ্নটি আগে থেকেই ডেটাবেসে আছে!\r\n\r\nটপিক: "+exact.s+" – "+tlabel(exact.t)+"\r\nপ্রশ্ন: "+exact.q+"\r\n\r\nতবুও কি নতুন প্রশ্ন হিসেবে সেভ করবেন?"))return;
   }
   const btn=document.getElementById("adm-save");if(btn)btn.disabled=true;
   let maxOrd=0;Q.forEach(x=>{if((x.ord||0)>maxOrd)maxOrd=x.ord||0;});
   const ni=gv("a_i"),nu=gv("a_u"),ny=gv("a_y"),rawExp=gv("a_exp"),pExt=parseExplText(rawExp,old),now=nextUpd();
-  const obj=Object.assign({},old,{s:sVal,t:tVal,q,o,a:ansIdx,i:ni,u:nu,y:ny,bn:pExt.bn,e:pExt.e,ex:pExt.ex,rule:pExt.rule,explText:rawExp,diff:gv("a_diff")||"easy",v:document.getElementById("a_v").checked?0:1,ord:old.ord||(maxOrd+1),ib:isNew?now:(old.ib||0),upd:now});
+  const obj=Object.assign({},old,{s:sVal,g:gVal,t:tVal,q,o,a:ansIdx,i:ni,u:nu,y:ny,bn:pExt.bn,e:pExt.e,ex:pExt.ex,rule:pExt.rule,explText:rawExp,diff:gv("a_diff")||"easy",v:document.getElementById("a_v").checked?0:1,ord:old.ord||(maxOrd+1),ib:isNew?now:(old.ib||0),upd:now});
   const before=snapOf(id),after=clean(obj),scChg=isNew||(old.a!==obj.a||old.s!==obj.s||old.t!==obj.t);
   DB.collection("questions").doc(id).set(after).then(()=>{
     RAW[id]=after;logChanges([{id,before,after}],(isNew?"নতুন প্রশ্ন যোগ: ":"প্রশ্ন এডিট: ")+q.slice(0,40));obj.id=id;
     const arr=Q.filter(x=>x.id!==id);arr.push(obj);arr.sort((a,b)=>(a.ord||0)-(b.ord||0));
     setQuestions(arr);syncQuestionCache();bumpQMeta(now,scChg);
-    if(TOPIC_LIST.length&&!TOPIC_LIST.some(it=>it.s===sVal&&it.t===tVal)){TOPIC_LIST.push({s:sVal,t:tVal});saveTopicConfig();}
+    const nk=tKey(sVal,gVal,tVal);
+    if(TOPIC_LIST.length&&!TOPIC_LIST.some(it=>tKey(it.s,it.g||gname(it),tlabel(it.t))===nk)){TOPIC_LIST.push({s:sVal,g:gVal,t:tVal});saveTopicConfig();}
     stepBack();
   }).catch(err=>{if(btn)btn.disabled=false;alert("সেভ হয়নি: "+err.message);});
 }
@@ -3331,66 +3401,91 @@ function admDelete(id){
   const now=nextUpd(),before=snapOf(id),after={deleted:true,id,upd:now};
   DB.collection("questions").doc(id).set(after).then(()=>{RAW[id]=after;logChanges([{id,before,after}],"প্রশ্ন মুছে ফেলা");setQuestions(Q.filter(x=>x.id!==id));syncQuestionCache();bumpQMeta(now,true);stepBack();}).catch(err=>alert("মোছা যায়নি: "+err.message));
 }
-function topicBulkVerify(s,t){const list=Q.filter(x=>x.s===s&&x.t===t&&x.v);if(!list.length){alert("এই টপিকের সব প্রশ্ন আগেই যাচাইকৃত আছে।");return;}if(confirm("এই টপিকের "+list.length+"টি প্রশ্নকে 'যাচাইকৃত' হিসেবে মার্ক করবেন?"))writeAll(list.map(x=>Object.assign({},x,{v:0})),"বাল্ক যাচাই: "+t,true,false);}
-function topicBulkRename(s,t){
-  const sp=splitGroup(t),g=(sp.g||(gname({s,t})!==s?gname({s,t}):""));
-  V.tlRename={origS:s,origT:t,s,g,t:sp.t};
+function topicBulkVerify(s,t,g){
+  const tk=tKey(s,g,t),list=Q.filter(x=>qTKey(x)===tk&&x.v);
+  if(!list.length){alert("এই টপিকের সব প্রশ্ন আগেই যাচাইকৃত আছে।");return;}
+  if(confirm("এই টপিকের "+list.length+"টি প্রশ্নকে 'যাচাইকৃত' হিসেবে মার্ক করবেন?"))writeAll(list.map(x=>Object.assign({},x,{v:0})),"বাল্ক যাচাই: "+t,true,false);
+}
+function hasLegacyTopicPrefix(){return TOPIC_LIST.some(it=>!!splitGroup(it.t).g)||Q.some(q=>!!splitGroup(q.t).g);}
+function migrateTopicPrefixes(isAuto){
+  if(!ADMIN||!DB)return;
+  const legT=TOPIC_LIST.filter(it=>!!splitGroup(it.t).g).length,legQ=Q.filter(q=>!!splitGroup(q.t).g).length;
+  if(!legT&&!legQ){if(!isAuto)alert("সব টপিক ও প্রশ্ন আগেই প্রিফিক্স-মুক্ত আছে।");return;}
+  if(!confirm((isAuto?"অটো-আপডেট: ":"")+"টপিক লিস্টের "+bn(legT)+"টি এবং প্রশ্নব্যাংকের "+bn(legQ)+"টি প্রশ্ন থেকে প্রিফিক্স সরিয়ে আলাদা Group (g) ফিল্ডে নেওয়া হবে।\r\n(কোনো স্টুডেন্ট প্রোগ্রেস নষ্ট হবে না।)\r\n\r\nএগিয়ে যাবেন?"))return;
+  if(TOPIC_LIST.length){
+    const cl=[],seen={};
+    TOPIC_LIST.forEach(it=>{
+      const sp=splitGroup(it.t),g=normGrp(it.s,it.g||sp.g||""),t=sp.t,k=tKey(it.s,g,t);
+      if(!seen[k]){seen[k]=1;cl.push({s:it.s,g,t});}
+    });
+    TOPIC_LIST=cl;saveTopicConfig();
+  }
+  const toUpd=[];
+  Q.forEach(q=>{
+    const sp=splitGroup(q.t);
+    if(sp.g){const ng=normGrp(q.s,q.g||sp.g);toUpd.push(Object.assign({},q,{g:ng,t:sp.t}));}
+  });
+  if(toUpd.length)writeAll(toUpd,"টপিক প্রিফিক্স মাইগ্রেশন (g + t)",true,false);
+  else render();
+}
+function topicBulkRename(s,t,g){
+  const tl=tlabel(t),ng=normGrp(s,g!==undefined?g:((TOPIC_LIST.find(x=>x.s===s&&tlabel(x.t)===tl)||{}).g||gname({s,t})));
+  V.tlRename={origS:s,origG:ng,origT:tl,s,g:ng,t:tl};
   render();app.scrollTop=0;
 }
 function tlRenameTarget(){
   const rn=V.tlRename;if(!rn)return null;
-  const newS=gv("tl_ren_s"),newG=gv("tl_ren_g"),rawT=gv("tl_ren_t");
-  const newT=(newG&&!splitGroup(rawT).g)?joinGroupTopic(newG,rawT):rawT;
-  return {origS:rn.origS,origT:rn.origT,newS,newG,newT};
+  const newS=gv("tl_ren_s"),newG=normGrp(newS,gv("tl_ren_g")),newT=gv("tl_ren_t");
+  return {origS:rn.origS,origG:rn.origG||"",origT:rn.origT,newS,newG,newT};
 }
 function updateRenamePreview(){
   const box=document.getElementById("tl-ren-prev"),info=tlRenameTarget();if(!box||!info)return;
   if(!info.newS||!info.newT){box.innerHTML='<span style="color:var(--bad)">বিষয় ও টপিকের নাম লিখুন।</span>';return;}
-  const isSame=(info.newS===info.origS&&info.newT===info.origT);
-  const exists=!isSame&&(TOPIC_LIST.some(it=>it.s===info.newS&&it.t===info.newT)||Q.some(x=>x.s===info.newS&&x.t===info.newT));
-  const exCnt=exists?Q.filter(x=>x.s===info.newS&&x.t===info.newT).length:0;
-  let h='<div>চূড়ান্ত নাম: <b data-notr>'+esc(info.newS)+'</b> → <b data-notr>'+esc(info.newT)+'</b></div>';
+  const isSame=(info.newS===info.origS&&info.newG===info.origG&&info.newT===info.origT),nk=tKey(info.newS,info.newG,info.newT);
+  const exists=!isSame&&(TOPIC_LIST.some(it=>tKey(it.s,it.g||gname(it),tlabel(it.t))===nk)||Q.some(x=>qTKey(x)===nk));
+  const exCnt=exists?Q.filter(x=>qTKey(x)===nk).length:0;
+  let h='<div>চূড়ান্ত নাম: <b data-notr>'+esc(info.newS)+'</b>'+(info.newG?' · <b data-notr>'+esc(info.newG)+'</b>':'')+' → <b data-notr>'+esc(info.newT)+'</b></div>';
   if(exists)h+='<div style="color:var(--warn);margin-top:4px;font-weight:600">⚠️ সতর্কতা: এই নামে আগে থেকেই আরেকটি টপিক আছে ('+bn(exCnt)+'টি প্রশ্ন) — সেভ করলে দুটো টপিক একসাথে মার্জ হয়ে যাবে!</div>';
   box.innerHTML=h;
 }
 function saveTopicRename(){
   const info=tlRenameTarget();if(!info)return;
   if(!info.newS||!info.newT){alert("বিষয় ও টপিকের নাম ফাঁকা রাখা যাবে না।");return;}
-  if(info.newS===info.origS&&info.newT===info.origT){V.tlRename=null;return render();}
-  const list=Q.filter(x=>x.s===info.origS&&x.t===info.origT);
-  const exists=TOPIC_LIST.some(it=>it.s===info.newS&&it.t===info.newT)||Q.some(x=>x.s===info.newS&&x.t===info.newT);
+  if(info.newS===info.origS&&info.newG===info.origG&&info.newT===info.origT){V.tlRename=null;return render();}
+  const origK=tKey(info.origS,info.origG,info.origT),nk=tKey(info.newS,info.newG,info.newT);
+  const list=Q.filter(x=>qTKey(x)===origK),onlyGrp=(info.newS===info.origS&&info.newT===info.origT);
+  const exists=TOPIC_LIST.some(it=>tKey(it.s,it.g||gname(it),tlabel(it.t))===nk)||Q.some(x=>qTKey(x)===nk);
   const warnTxt=exists?"\r\n\r\n⚠️ এই নামে আগে থেকেই টপিক আছে—দুটো টপিক মার্জ হয়ে যাবে!":"";
-  if(!confirm((list.length?(list.length+"টি প্রশ্নসহ "):"")+"'"+info.origS+" – "+info.origT+"' থেকে '"+info.newS+" – "+info.newT+"' এ পরিবর্তন করবেন?"+warnTxt))return;
+  if(!confirm((list.length?(list.length+"টি প্রশ্নসহ "):"")+"'"+info.origS+(info.origG?" ("+info.origG+")":"")+" – "+info.origT+"' থেকে '"+info.newS+(info.newG?" ("+info.newG+")":"")+" – "+info.newT+"' এ পরিবর্তন করবেন?"+warnTxt))return;
   V.tlRename=null;
   if(TOPIC_LIST.length){
-    TOPIC_LIST.forEach(it=>{if(it.s===info.origS&&it.t===info.origT){it.s=info.newS;it.t=info.newT;}});
-    const cl=[],sc={};TOPIC_LIST.forEach(it=>{const k=it.s+"||"+it.t;if(!sc[k]){sc[k]=1;cl.push(it);}});TOPIC_LIST=cl;saveTopicConfig();
+    TOPIC_LIST.forEach(it=>{if(tKey(it.s,it.g||gname(it),tlabel(it.t))===origK){it.s=info.newS;it.g=info.newG;it.t=info.newT;}});
+    const cl=[],sc={};TOPIC_LIST.forEach(it=>{const k=tKey(it.s,it.g||gname(it),tlabel(it.t));if(!sc[k]){sc[k]=1;cl.push(it);}});TOPIC_LIST=cl;saveTopicConfig();
   }
   V.subOpen=V.subOpen||{};V.subOpen["topics||"+info.newS]=true;
   if(!list.length)return render();
-  if(V.adm)V.adm.key=info.newS+"||"+info.newT;
-  writeAll(list.map(x=>Object.assign({},x,{s:info.newS,t:info.newT})),"টপিক রিনেম: "+info.origT+" → "+info.newT,true,false).then(()=>{bumpQMeta(nextUpd(),true);});
+  if(V.adm)V.adm.key=nk;
+  writeAll(list.map(x=>Object.assign({},x,{s:info.newS,g:info.newG,t:info.newT})),"টপিক/গ্রুপ পরিবর্তন: "+info.newT,true,false);
 }
 function tlRenameBoxHtml(){
   const rn=V.tlRename;if(!rn)return "";
-  const previewT=joinGroupTopic(rn.g,rn.t);
   return '<div class="panel" style="border:1.5px solid var(--accent)"><h3 class="mt-0" style="color:var(--accent)">✎ টপিক রিনেম / গ্রুপ পরিবর্তন</h3>'+
-    '<div class="meta mb-6">আগের নাম: <b data-notr>'+esc(rn.origS)+'</b> – <b data-notr>'+esc(rn.origT)+'</b></div>'+
+    '<div class="meta mb-6">আগের নাম: <b data-notr>'+esc(rn.origS)+'</b>'+(rn.origG?' · <b data-notr>'+esc(rn.origG)+'</b>':'')+' – <b data-notr>'+esc(rn.origT)+'</b></div>'+
     '<div class="grid2"><div>'+suggFld("বিষয় (Subject)","tl_ren_s",rn.s,"sugg-rens")+'</div><div>'+suggFld("গ্রুপ (ঐচ্ছিক)","tl_ren_g",rn.g,"sugg-reng")+'</div></div>'+
     fld("টপিকের নাম (Topic)","tl_ren_t",rn.t)+
-    '<div id="tl-ren-prev" class="home-sum" style="margin-top:6px"><div>চূড়ান্ত নাম: <b data-notr>'+esc(rn.s)+'</b> → <b data-notr>'+esc(previewT)+'</b></div></div>'+
+    '<div id="tl-ren-prev" class="home-sum" style="margin-top:6px"><div>চূড়ান্ত নাম: <b data-notr>'+esc(rn.s)+'</b>'+(rn.g?' · <b data-notr>'+esc(rn.g)+'</b>':'')+' → <b data-notr>'+esc(rn.t)+'</b></div></div>'+
     '<div class="btn-row"><button type="button" class="btn sm" data-act="tl-ren-save">✓ রিনেম সেভ করুন</button><button type="button" class="btn alt sm" data-act="tl-ren-cancel">বাতিল</button></div></div>';
 }
 function deleteTopicAndQuestions(idx){
   const it=TOPIC_LIST[idx];if(!it)return;
-  const qs=Q.filter(x=>x.s===it.s&&x.t===it.t);
+  const k=tKey(it.s,it.g||gname(it),tlabel(it.t)),qs=Q.filter(x=>qTKey(x)===k);
   if(qs.length&&!confirm("⚠️ সতর্কতা: '"+it.s+" – "+tlabel(it.t)+"' টপিকটি এবং এর ভেতরের "+qs.length+"টি প্রশ্ন ডাটাবেস থেকে সম্পূর্ণ মুছে ফেলা হবে!\r\n\r\nএগিয়ে যাবেন?"))return;
   if(!qs.length&&!confirm("'"+tlabel(it.t)+"' টপিকটি লিস্ট থেকে মুছে ফেলবেন?"))return;
   const now=nextUpd();
   runBatches(qs,400,chunk=>{
     const b=DB.batch(),chLog=[];
     chunk.forEach(q=>{const del={deleted:true,id:q.id,upd:now};chLog.push({id:q.id,before:snapOf(q.id),after:del});b.set(DB.collection("questions").doc(q.id),del);RAW[q.id]=del;});
-    return b.commit().then(()=>logChanges(chLog,"টপিক ও প্রশ্ন ডিলিট: "+it.t));
+    return b.commit().then(()=>logChanges(chLog,"টপিক ও প্রশ্ন ডিলিট: "+tlabel(it.t)));
   }).then(()=>{TOPIC_LIST.splice(idx,1);V.tlSel={};return Promise.all([saveTopicConfig(),syncQuestionCache(),bumpQMeta(now,qs.length>0)]);})
     .then(()=>{buildFrom(RAW);alert("মুছে ফেলা হয়েছে: '"+tlabel(it.t)+"'"+(qs.length?" ("+qs.length+"টি প্রশ্নসহ)":""));render();})
     .catch(err=>alert("মুছা যায়নি: "+err.message));
@@ -3399,8 +3494,8 @@ function bulkDeleteTopics(){
   const idxs=Object.keys(V.tlSel||{}).filter(k=>V.tlSel[k]&&TOPIC_LIST[+k]).map(k=>+k).sort((a,b)=>b-a);
   if(!idxs.length)return;
   const selMap={};let qs=[];
-  idxs.forEach(idx=>{const it=TOPIC_LIST[idx];if(it)selMap[it.s+"||"+it.t]=1;});
-  qs=Q.filter(x=>!!selMap[x.s+"||"+x.t]);
+  idxs.forEach(idx=>{const it=TOPIC_LIST[idx];if(it)selMap[tKey(it.s,it.g||gname(it),tlabel(it.t))]=1;});
+  qs=Q.filter(x=>!!selMap[qTKey(x)]);
   if(!confirm("⚠️ সতর্কতা: নির্বাচিত "+idxs.length+"টি টপিক এবং সেগুলোর ভেতরের মোট "+qs.length+"টি প্রশ্ন ডাটাবেস থেকে সম্পূর্ণ মুছে ফেলা হবে!\r\n\r\nএগিয়ে যাবেন?"))return;
   const now=nextUpd();
   runBatches(qs,400,chunk=>{
@@ -3419,29 +3514,30 @@ function bulkDeleteTopics(){
 }
 function admTopicsView(){
   if(!TOPIC_LIST.length)TOPIC_LIST=masterTopics().slice();
-  const cntMap={},subs=[];Q.forEach(x=>{const k=x.s+"||"+x.t;cntMap[k]=(cntMap[k]||0)+1;});
+  const cntMap={},subs=[];Q.forEach(x=>{const k=qTKey(x);cntMap[k]=(cntMap[k]||0)+1;});
   TOPIC_LIST.forEach(it=>{if(!subs.includes(it.s))subs.push(it.s);});
   const selIdxs=Object.keys(V.tlSel||{}).filter(k=>V.tlSel[k]&&TOPIC_LIST[+k]);
-  let selQSum=0;selIdxs.forEach(k=>{const it=TOPIC_LIST[+k];if(it)selQSum+=(cntMap[it.s+"||"+it.t]||0);});
+  let selQSum=0;selIdxs.forEach(k=>{const it=TOPIC_LIST[+k];if(it)selQSum+=(cntMap[tKey(it.s,it.g||gname(it),tlabel(it.t))]||0);});
   let h=backBtn("topics-back","ড্যাশবোর্ডে ফিরুন")+'<h1>📚 টপিক লিস্ট ম্যানেজার</h1>';
   if(selIdxs.length){
     h+='<div class="panel" style="position:sticky;top:0;z-index:5;border-color:var(--bad);background:var(--badbg)"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><span>নির্বাচিত: <b>'+bn(selIdxs.length)+'টি</b> টপিক ('+bn(selQSum)+'টি প্রশ্ন)</span><div class="btn-row m-0"><button type="button" class="btn sm" data-act="tl-bulk-del" style="background:var(--bad);color:#fff">🗑️ নির্বাচিতগুলো ডিলিট করুন</button><button type="button" class="btn alt sm" data-act="tl-sel-none">সব বাতিল</button></div></div></div>';
   }
+  if(hasLegacyTopicPrefix())h+='<div class="panel" style="border-color:var(--warn);background:var(--warnbg)"><b>পুরনো প্রিফিক্স পাওয়া গেছে!</b><div class="meta mb-6" style="color:var(--ink)">কিছু টপিক বা প্রশ্নে এখনো "Group: Topic" প্রিফিক্স আছে। ১ ক্লিকে আলাদা Group (g) ও Topic (t)-এ রূপান্তর করুন।</div><button class="btn sm" data-act="tl-migrate">🔄 প্রিফিক্স সরিয়ে g + t আলাদা করুন</button></div>';
   if(V.tlRename)h+=tlRenameBoxHtml();
   h+='<div class="panel"><div class="row" style="margin-bottom:4px"><label><b>সব টপিক থেকে প্রশ্ন খুঁজুন</b></label></div><input type="text" id="adm-all-q" placeholder="প্রশ্ন, অপশন, প্রতিষ্ঠান বা টপিক লিখুন…" value="'+esc(V.admAllQ||"")+'"></div><div id="adm-all-res"></div>';
   h+='<div class="panel"><h3 class="mt-0">+ নতুন বিষয় বা টপিক যোগ</h3><div class="grid2"><div>'+suggFld("বিষয় (Subject)","tl_s","","sugg-tls")+'</div><div>'+suggFld("গ্রুপ (ঐচ্ছিক)","tl_g","","sugg-tlg")+'</div></div>'+fld("টপিকের নাম (Topic)","tl_t","")+'<button class="btn sm" data-act="tl-add" style="margin-top:8px">+ যোগ ও সেভ করুন</button></div>';
   h+='<p class="meta">মোট '+bn(TOPIC_LIST.length)+'টি টপিক · '+bn(Q.length)+'টি প্রশ্ন। টিক দিয়ে একাধিক ডিলিট, ↑↓ সিরিয়াল, ✎ রিনেম, 👁️ প্রশ্ন দেখুন।</p>';
   subs.forEach(sub=>{
     const indices=[],grpOrder=[],byGrp={};
-    TOPIC_LIST.forEach((it,idx)=>{if(it.s===sub){indices.push(idx);const g=gname(it);if(!byGrp[g]){byGrp[g]=[];grpOrder.push(g);}byGrp[g].push(idx);}});
-    const subQ=indices.reduce((a,idx)=>a+(cntMap[TOPIC_LIST[idx].s+"||"+TOPIC_LIST[idx].t]||0),0);
+    TOPIC_LIST.forEach((it,idx)=>{if(it.s===sub){indices.push(idx);const g=it.g||gname(it);if(!byGrp[g]){byGrp[g]=[];grpOrder.push(g);}byGrp[g].push(idx);}});
+    const subQ=indices.reduce((a,idx)=>{const it=TOPIC_LIST[idx];return a+(cntMap[tKey(it.s,it.g||gname(it),tlabel(it.t))]||0);},0);
     const sk="topics||"+sub,isOpen=!!(V.subOpen&&V.subOpen[sk]);
     h+='<div class="panel"><h3 style="margin:0;color:var(--ink)"><button type="button" class="sub-tog" data-act="sub-tog" data-subkey="'+esc(sk)+'" aria-expanded="'+(isOpen?'true':'false')+'"><span data-notr>'+esc(sub)+'</span> <small style="color:var(--muted);font-weight:400">('+bn(subQ)+'টি প্রশ্ন)</small><span class="sub-arr">'+(isOpen?'▲':'▼')+'</span></button></h3><div class="sub-body" style="display:'+(isOpen?'block':'none')+';margin-top:8px">';
     grpOrder.forEach(g=>{
-      const gIdx=byGrp[g],grpQ=gIdx.reduce((a,idx)=>a+(cntMap[TOPIC_LIST[idx].s+"||"+TOPIC_LIST[idx].t]||0),0);
+      const gIdx=byGrp[g],grpQ=gIdx.reduce((a,idx)=>{const it=TOPIC_LIST[idx];return a+(cntMap[tKey(it.s,it.g||gname(it),tlabel(it.t))]||0);},0);
       if(g!==sub)h+='<div class="grp-hdr" style="justify-content:space-between"><span data-notr>'+esc(g)+'</span><small style="color:var(--muted);font-weight:500">('+bn(grpQ)+'টি প্রশ্ন)</small></div>';
       gIdx.forEach((idx,pos)=>{
-        const it=TOPIC_LIST[idx],k=it.s+"||"+it.t,c=cntMap[k]||0,chk=!!(V.tlSel&&V.tlSel[idx]);
+        const it=TOPIC_LIST[idx],k=tKey(it.s,it.g||gname(it),tlabel(it.t)),c=cntMap[k]||0,chk=!!(V.tlSel&&V.tlSel[idx]);
         h+='<div class="weak-row" style="flex-wrap:wrap'+(chk?';background:var(--badbg);border-radius:8px;padding:8px':'')+'"><input type="checkbox" data-tlchk="'+idx+'"'+(chk?' checked':'')+' aria-label="ডিলিটের জন্য বাছুন"><div style="flex:1;min-width:130px"><b data-notr>'+esc(tlabel(it.t))+'</b> <small class="meta">('+bn(c)+'টি প্রশ্ন)</small></div>'+
           '<div style="display:flex;gap:4px;flex-wrap:wrap"><button class="btn alt sm" data-act="tl-up" data-idx="'+idx+'"'+(pos===0?' disabled':'')+' title="উপরে">↑</button><button class="btn alt sm" data-act="tl-down" data-idx="'+idx+'"'+(pos===gIdx.length-1?' disabled':'')+' title="নিচে">↓</button><button class="btn alt sm" data-act="tl-view" data-key="'+esc(k)+'" title="প্রশ্ন দেখুন">👁️ প্রশ্ন দেখুন</button><button class="btn alt sm" data-act="tl-ren" data-idx="'+idx+'" title="রিনেম">✎</button><button class="btn alt sm" data-act="tl-del" data-idx="'+idx+'" style="color:var(--bad)" title="সম্পূর্ণ টপিক ও প্রশ্ন ডিলিট">🗑️</button></div></div>';
       });
@@ -3504,8 +3600,7 @@ function showSugg(kind,filter){
   }
   else if(kind==="mtinst"){
     if(V.admPickKey){
-      const [ps,pt]=V.admPickKey.split("||");
-      Q.filter(x=>x.s===ps&&x.t===pt).forEach(x=>{
+      Q.filter(x=>qTKey(x)===V.admPickKey).forEach(x=>{
         if(x.i)counts[x.i]=(counts[x.i]||0)+1;
         else counts["উৎস নেই"]=(counts["উৎস নেই"]||0)+1;
       });
@@ -3513,8 +3608,8 @@ function showSugg(kind,filter){
   }
   else if(kind==="mtunit"){
     if(V.admPickKey&&V.mtForm.pickInst&&V.mtForm.pickInst!=="__none"){
-      const [ps,pt]=V.admPickKey.split("||"),pi=V.mtForm.pickInst;
-      Q.filter(x=>x.s===ps&&x.t===pt&&x.i===pi).forEach(x=>{
+      const pi=V.mtForm.pickInst;
+      Q.filter(x=>qTKey(x)===V.admPickKey&&x.i===pi).forEach(x=>{
         const py=parseSrcQ(x);
         if(py.unit)counts[py.unit]=(counts[py.unit]||0)+1;
         else if(x.y)counts["ইউনিট নেই"]=(counts["ইউনিট নেই"]||0)+1;
@@ -3523,8 +3618,8 @@ function showSugg(kind,filter){
   }
   else if(kind==="mtsess"){
     if(V.admPickKey&&V.mtForm.pickInst&&V.mtForm.pickInst!=="__none"){
-      const [ps,pt]=V.admPickKey.split("||"),pi=V.mtForm.pickInst,pu=V.mtForm.pickUnit;
-      Q.filter(x=>x.s===ps&&x.t===pt&&x.i===pi).forEach(x=>{
+      const pi=V.mtForm.pickInst,pu=V.mtForm.pickUnit;
+      Q.filter(x=>qTKey(x)===V.admPickKey&&x.i===pi).forEach(x=>{
         const py=parseSrcQ(x);
         if(!pu||(pu==="__none"&&!py.unit)||(py.unit===pu)){
           if(py.sess)counts[py.sess]=(counts[py.sess]||0)+1;
@@ -3542,7 +3637,7 @@ function showSugg(kind,filter){
   box.classList.add("open");
 }
 const closeSuggs=()=>document.querySelectorAll(".sugg-list.open").forEach(el=>el.classList.remove("open"));
-const admTopicOpts=(sVal,curT)=>groupedTopicOpts(sVal,curT)+'<option value="__new__">+ নতুন টপিক যোগ করুন...</option>';
+const admTopicOpts=(sVal,curT,curG)=>groupedTopicOpts(sVal,curT,curG)+'<option value="__new__">+ নতুন টপিক যোগ করুন...</option>';
 function syncAdminExpTopic(sVal,tVal){
   const expEl=document.getElementById("a_exp");if(!expEl)return;
   const cleanT=tlabel(tVal||"");if(!cleanT)return;
@@ -3565,15 +3660,17 @@ function newQIdPreviewHtml(sVal,mode){
     '</div>';
 }
 function editForm(){
-  const isNew=V.edit==="new",x=isNew?{s:"English",t:"",q:"",o:["","","",""],a:0,i:"",u:"",y:"",bn:"",e:"",diff:"easy",v:1}:BY[V.edit];
+  const isNew=V.edit==="new",x=isNew?{s:"English",g:"Grammar",t:"",q:"",o:["","","",""],a:0,i:"",u:"",y:"",bn:"",e:"",diff:"easy",v:1}:BY[V.edit];
   if(!x)return '<p class="meta">প্রশ্নটি পাওয়া যায়নি।</p><button class="btn alt" id="adm-cancel">ফিরে যান</button>';
   const curDiff=x.diff||"easy",curS=x.s||"English";
-  const curT=x.t||(masterTopics().find(mt=>mt.s===curS)||{}).t||"";
+  const firstMt=masterTopics().find(mt=>mt.s===curS);
+  const curT=x.t||(firstMt&&firstMt.t)||"";
+  const curG=normGrp(curS,x.g||(x.t?gname(x):(firstMt&&firstMt.g)||""));
   const subs=[];masterTopics().forEach(mt=>{if(mt.s&&!subs.includes(mt.s))subs.push(mt.s);});
   SUBJ_ORDER.forEach(s=>{if(!subs.includes(s))subs.push(s);});if(x.s&&!subs.includes(x.s))subs.unshift(x.s);
   const subSel='<label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">বিষয় (Subject)</label><select id="a_s" data-notr style="width:100%;margin-top:4px">'+subs.map(s=>'<option value="'+esc(s)+'"'+(s===curS?' selected':'')+'>'+esc(s)+'</option>').join("")+'</select>';
-  const topSel='<label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">টপিক (Topic)</label><select id="a_t" data-notr style="width:100%;margin-top:4px">'+admTopicOpts(curS,curT)+'</select><div id="a_new_top_wrap" style="display:none;margin-top:6px"><div class="sugg-wrap"><input type="text" id="a_g_custom" placeholder="গ্রুপ (ঐচ্ছিক, যেমন: সাহিত্য / পাটিগণিত)" autocomplete="off" style="margin-bottom:4px"><div class="sugg-list" id="sugg-ag"></div></div><input type="text" id="a_t_custom" placeholder="নতুন টপিকের নাম লিখুন…"></div>';
-  let h='<h1>'+(isNew?'নতুন প্রশ্ন':'প্রশ্ন এডিট')+'</h1>'+(isNew?newQIdPreviewHtml(curS,V.admIdMode||"max"):'')+'<div class="panel"><div class="grid2"><div>'+subSel+'</div><div>'+topSel+'</div></div><div style="margin-top:4px">'+area("প্রশ্ন (Question)","a_q",x.q,2)+'</div><div id="a_dup_warn"></div>';
+  const topSel='<label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">টপিক (Topic)</label><select id="a_t" data-notr style="width:100%;margin-top:4px">'+admTopicOpts(curS,curT,curG)+'</select><div id="a_new_top_wrap" style="display:none;margin-top:6px"><input type="text" id="a_t_custom" placeholder="নতুন টপিকের নাম লিখুন…"></div>';
+  let h='<h1>'+(isNew?'নতুন প্রশ্ন':'প্রশ্ন এডিট')+'</h1>'+(isNew?newQIdPreviewHtml(curS,V.admIdMode||"max"):'')+'<div class="panel"><div class="grid2"><div>'+subSel+'</div><div>'+topSel+'</div></div><div style="margin-top:2px">'+suggFld("গ্রুপ (ঐচ্ছিক, যেমন: Grammar / সাহিত্য)","a_g",curG,"sugg-ag")+'</div><div style="margin-top:4px">'+area("প্রশ্ন (Question)","a_q",x.q,2)+'</div><div id="a_dup_warn"></div>';
   h+='<div class="grid2" style="margin-top:4px"><div>'+suggFld("প্রতিষ্ঠান (যেমন: DU, BD Bank)","a_i",x.i||"","sugg-i")+'</div><div>'+suggFld("ইউনিট / পদ (যেমন: B Unit, Senior Officer)","a_u",x.u||"","sugg-au")+'</div></div><div class="grid2" style="margin-top:2px"><div>'+suggFld("সাল / ব্যাচ (যেমন: 19-20, 2023)","a_y",x.y||"","sugg-ay")+'</div><div><label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">কঠিনতার স্তর</label><select id="a_diff" style="width:100%;margin-top:4px"><option value="easy"'+(curDiff==="easy"?' selected':'')+'>🟢 সহজ (Easy)</option><option value="medium"'+(curDiff==="medium"?' selected':'')+'>🟡 মাঝারি (Medium)</option><option value="hard"'+(curDiff==="hard"?' selected':'')+'>🔴 কঠিন (Hard)</option></select></div></div>';
   h+=optEditGrid("a",x.o,x.a)+'<label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">সম্পূর্ণ ব্যাখ্যা ও উদাহরণ (Topic, Meaning, Explanation, Examples, Rules)</label>'+expFormatBar("a_exp")+'<textarea id="a_exp" rows="8">'+esc(composeExplText(x))+'</textarea><div class="row" style="margin-top:10px"><label>উত্তর যাচাই হয়েছে</label><input type="checkbox" id="a_v"'+(x.v?'':' checked')+'></div><button class="btn" id="adm-save">সেভ করুন</button><button class="btn alt" id="adm-cancel">বাতিল</button>';
   if(!isNew)h+='<button class="btn alt" data-act="del" data-qid="'+x.id+'" style="color:var(--bad)">মুছে ফেলুন</button>';
@@ -3684,7 +3781,7 @@ function histBatchAction(fid,mode){
     if(mode==="mt"){
       const selTopics={},picked={},counts={},custom={},customAuto={};
       validIds.forEach(id=>{
-        const q=BY[id],k=q.s+"||"+q.t;
+        const q=BY[id],k=qTKey(q);
         selTopics[k]=true;picked[id]=true;counts[k]=(counts[k]||0)+1;
       });
       Object.keys(counts).forEach(k=>{custom[k]=String(counts[k]);customAuto[k]=true;});
@@ -3784,7 +3881,6 @@ function adminView(){
   if(V.admHist)return histView();if(V.admPickKey)return admMTPickView();if(V.admMTCreate)return admMTFormView();if(V.admMTView)return admMTDetailView();
   if(V.admMT)return admMTView();if(V.admReqs)return admReqsView();return topicTree();
 }
-
 /* ===== ১৩. অ্যাডমিন: লাইভ মডেল টেস্ট, ৭ দিনের ট্র্যাশ/রিস্টোর, মেরিট লিস্ট ও ড্যাশবোর্ড ===== */
 const isLockedByOtherMT=(q,editMtId)=>!!(q.usedMT&&q.usedMT.some(id=>id!==editMtId));
 function mtSortSubjects(list,pref){pref=pref||[];const seen=[];list.forEach(s=>{if(!seen.includes(s))seen.push(s);});return seen.map((s,i)=>({s,r:pref.includes(s)?pref.indexOf(s):1000+subjRank(s),i})).sort((a,b)=>(a.r-b.r)||(a.i-b.i)).map(x=>x.s);}
@@ -3834,10 +3930,10 @@ function admMTDetailView(){
   return h;
 }
 function admMTPickFiltered(){
-  const [s,t]=V.admPickKey.split("||"),qTxt=(V.admPickQ||"").trim().toLowerCase(),mf=V.mtForm.filter||"new",pi=V.mtForm.pickInst||"",pu=V.mtForm.pickUnit||"",ps=V.mtForm.pickSess||"",pd=V.mtForm.pickDiff||"",idF=parseMcqFilter(V.admPickId||"");
+  const qTxt=(V.admPickQ||"").trim().toLowerCase(),mf=V.mtForm.filter||"new",pi=V.mtForm.pickInst||"",pu=V.mtForm.pickUnit||"",ps=V.mtForm.pickSess||"",pd=V.mtForm.pickDiff||"",idF=parseMcqFilter(V.admPickId||"");
   const snapMap=V.pickTopSnap||(V.mtForm&&V.mtForm.picked)||{};
   const list=Q.filter(x=>{
-    if(x.s!==s||x.t!==t)return false;const used=isLockedByOtherMT(x,V.mtForm.editMtId);
+    if(qTKey(x)!==V.admPickKey)return false;const used=isLockedByOtherMT(x,V.mtForm.editMtId);
     if((mf==="new"&&used)||(mf==="used"&&!used))return false;
     if(pi==="__none"){if(x.i)return false;}else if(pi&&x.i!==pi)return false;
     if(pi&&pi!=="__none"){
@@ -3926,7 +4022,7 @@ function admMTPickListHtml(){
 }
 
 function admMTPickView(){
-  const [s,t]=V.admPickKey.split("||"),allQ=Q.filter(x=>x.s===s&&x.t===t),hp=allQ.filter(x=>V.mtForm.picked&&V.mtForm.picked[x.id]).length;
+  const pk=splitTKey(V.admPickKey),t=pk.t,allQ=Q.filter(x=>qTKey(x)===V.admPickKey),hp=allQ.filter(x=>V.mtForm.picked&&V.mtForm.picked[x.id]).length;
   const mf=V.mtForm.filter||"new",pi=V.mtForm.pickInst||"",pd=V.mtForm.pickDiff||"",instCnt={};let noneCnt=0;
   allQ.forEach(x=>{if(x.i)instCnt[x.i]=(instCnt[x.i]||0)+1;else noneCnt++;});
   const diffOpts='<option value=""'+(!pd?' selected':'')+'>সব কঠিনতা</option><option value="easy"'+(pd==="easy"?' selected':'')+'>🟢 শুধু সহজ (Easy)</option><option value="medium"'+(pd==="medium"?' selected':'')+'>🟡 শুধু মাঝারি (Medium)</option><option value="hard"'+(pd==="hard"?' selected':'')+'>🔴 শুধু কঠিন (Hard)</option>';
@@ -3966,7 +4062,7 @@ function admMTPickView(){
       }
     }
     const mtInstLabel=pi==="__none"?"উৎস নেই":(pi||"");
-    return backBtn("mt-pick-done","নির্বাচন শেষ")+'<h1>প্রশ্ন নির্বাচন: '+esc(tlabel(t))+'</h1><p class="meta">এই টপিকে মোট প্রশ্ন: <b>'+bn(allQ.length)+'</b>টি · নির্বাচিত: <b id="mt-pick-cnt">'+bn(hp)+'</b>টি</p><div class="panel">'+
+    return backBtn("mt-pick-done","নির্বাচন শেষ")+'<h1>প্রশ্ন নির্বাচন: '+esc(tlabel(t))+(pk.g?' <small class="meta">('+esc(pk.g)+')</small>':'')+'</h1><p class="meta">এই টপিকে মোট প্রশ্ন: <b>'+bn(allQ.length)+'</b>টি · নির্বাচিত: <b id="mt-pick-cnt">'+bn(hp)+'</b>টি</p><div class="panel">'+
     '<div class="row"><label>ছাত্র ট্র্যাক (STP)</label><select id="mt-pick-student">'+stuOpts+'</select></div>'+
     '<div class="row"><label>দেখান</label><select id="mt-pick-filter"><option value="new"'+(mf==="new"?" selected":"")+'>শুধু নতুন (অন্য মডেল টেস্টে আসেনি)</option><option value="used"'+(mf==="used"?" selected":"")+'>শুধু ব্যবহৃত</option><option value="all"'+(mf==="all"?" selected":"")+'>সব</option></select></div>'+
     '<div class="row" style="align-items:flex-start"><label style="margin-top:8px">উৎস / প্রতিষ্ঠান</label><div class="sugg-wrap" style="flex:1">'+
@@ -3975,8 +4071,8 @@ function admMTPickView(){
     (pi?'<button type="button" class="btn alt sm" data-act="mt-clr-inst" style="margin:0 0 0 6px;padding:6px 10px;color:var(--bad)">✕</button>':'')+
     '</div>'+mtExtraSrcUi+'<div class="row"><label>কঠিনতার স্তর</label><select id="mt-pick-diff">'+diffOpts+'</select></div><input type="text" id="mt-pick-id" placeholder="MCQ ID / Range (যেমন: 1-50, B1-B50, B72)…" value="'+esc(V.admPickId||"")+'"><input type="text" id="mt-pick-srch" placeholder="প্রশ্ন, অপশন বা উৎস লিখে খুঁজুন…" value="'+esc(V.admPickQ||"")+'"><div class="btn-row"><button type="button" class="btn alt sm" data-act="mt-pick-all">সব নির্বাচন</button><button type="button" class="btn alt sm" data-act="mt-pick-none">সব বাদ</button></div></div><div id="mt-pick-list">'+admMTPickListHtml()+'</div>';
 }
-const mtAvail=(s,t,f)=>Q.filter(x=>x.s===s&&x.t===t&&(!f.exUsed||!isLockedByOtherMT(x,f.editMtId)||!!(f.picked&&f.picked[x.id]))).length;
-const pickedFor=(s,t,f)=>Q.filter(x=>x.s===s&&x.t===t&&f.picked&&f.picked[x.id]).length;
+const mtAvail=(s,t,f,g)=>{const tk=tKey(s,g,t);return Q.filter(x=>qTKey(x)===tk&&(!f.exUsed||!isLockedByOtherMT(x,f.editMtId)||!!(f.picked&&f.picked[x.id]))).length;};
+const pickedFor=(s,t,f,g)=>{const tk=tKey(s,g,t);return Q.filter(x=>qTKey(x)===tk&&f.picked&&f.picked[x.id]).length;};
 function planMTMetrics(f){
   const act=Object.keys(f.selTopics||{}).filter(k=>f.selTopics[k]),pickedMap=f.picked||{},custom=f.custom||{},exUsed=f.exUsed!==false;
   const totReq=Math.max(1,Math.floor(+f.tot||50));
@@ -3988,8 +4084,8 @@ function planMTMetrics(f){
     const ratio=weight/qs.length;ezW+=e*ratio;mdW+=m*ratio;hdW+=h*ratio;
   };
   act.forEach(k=>{
-    const [s,t]=k.split("||");
-    const availList=Q.filter(x=>x.s===s&&x.t===t&&(!exUsed||!isLockedByOtherMT(x,f.editMtId)||!!pickedMap[x.id]));
+    const {s,t}=splitTKey(k);
+    const availList=Q.filter(x=>qTKey(x)===k&&(!exUsed||!isLockedByOtherMT(x,f.editMtId)||!!pickedMap[x.id]));
     const avail=availList.length,pkList=availList.filter(x=>!!pickedMap[x.id]),remList=availList.filter(x=>!pickedMap[x.id]);
     totalAvail+=avail;totalTicked+=pkList.length;
     const cvRaw=+(custom[k]||0);
@@ -4051,14 +4147,14 @@ function admMTFormView(){
   h+='<h2>টপিক নির্বাচন ও প্রশ্ন সংখ্যা</h2><p class="meta">যেসকল টপিক থেকে প্রশ্ন নিতে চান, সেগুলোতে টিক দিন এবং চাইলে কাস্টম সংখ্যা বা বাছাই করুন।</p>'+topicSortSelect("mtSort",V.cfg.mtSort||"most",ADM_SORT_OPTS);
   Object.keys(T).forEach(s=>{
     const sk="mt||"+s,isOpen=!!(V.subOpen&&V.subOpen[sk]);
-    let selCnt=0;Object.keys(T[s]).forEach(g=>Object.keys(T[s][g]).forEach(t=>{if(f.selTopics&&f.selTopics[s+"||"+t])selCnt++;}));
+    let selCnt=0;Object.keys(T[s]).forEach(g=>Object.keys(T[s][g]).forEach(t=>{if(f.selTopics&&f.selTopics[tKey(s,g,t)])selCnt++;}));
     h+='<div class="panel"><h3 style="margin:0;color:var(--ink)"><button type="button" class="sub-tog" data-act="sub-tog" data-subkey="'+esc(sk)+'" aria-expanded="'+(isOpen?'true':'false')+'"><span data-notr>'+esc(s)+'</span>'+(selCnt?' <small style="color:var(--accent);font-weight:600">('+bn(selCnt)+' নির্বাচিত)</small>':'')+'<span class="sub-arr">'+(isOpen?'▲':'▼')+'</span></button></h3><div class="sub-body" style="display:'+(isOpen?'block':'none')+';margin-top:8px">';
     Object.keys(T[s]).forEach(g=>{
-      const gTopics=Object.keys(T[s][g]),gAllSel=gTopics.length>0&&gTopics.every(t=>!!(f.selTopics&&f.selTopics[s+"||"+t]));
+      const gTopics=Object.keys(T[s][g]),gAllSel=gTopics.length>0&&gTopics.every(t=>!!(f.selTopics&&f.selTopics[tKey(s,g,t)]));
       if(g!==s)h+='<label class="grp-hdr"><input type="checkbox" data-mtgrp="'+esc(s+"||"+g)+'"'+(gAllSel?' checked':'')+'><span data-notr>'+esc(g)+'</span></label>';
-      sortTopics(gTopics,t=>T[s][g][t],V.cfg.mtSort||"most",t=>mtAvail(s,t,f)).forEach(t=>{
-        const key=s+"||"+t;let qs=T[s][g][t];if(f.exUsed)qs=qs.filter(x=>!isLockedByOtherMT(x,f.editMtId)||!!(f.picked&&f.picked[x.id]));
-        const isSel=f.selTopics&&f.selTopics[key],cVal=(f.custom&&f.custom[key])!=null?f.custom[key]:"",pkN=pickedFor(s,t,f),isBlue=!!isSel&&pkN>0;
+      sortTopics(gTopics,t=>T[s][g][t],V.cfg.mtSort||"most",t=>mtAvail(s,t,f,g)).forEach(t=>{
+        const key=tKey(s,g,t);let qs=T[s][g][t];if(f.exUsed)qs=qs.filter(x=>!isLockedByOtherMT(x,f.editMtId)||!!(f.picked&&f.picked[x.id]));
+        const isSel=f.selTopics&&f.selTopics[key],cVal=(f.custom&&f.custom[key])!=null?f.custom[key]:"",pkN=pickedFor(s,t,f,g),isBlue=!!isSel&&pkN>0;
         const rowSt=isBlue?'border:1.5px solid var(--accent);background:rgba(47,91,234,.12);border-radius:10px;padding:6px 8px;margin-top:6px':'border-top:1px solid var(--line);padding-top:6px';
         const overMax=cVal!==""&&(+cVal>qs.length),pickNote=(isBlue&&+cVal>0&&+cVal<pkN);
         const totAllQ = T[s][g][t].length;
@@ -4072,7 +4168,7 @@ function admMTFormView(){
 function openEditModelTest(mtId){
   const mt=MT_LIST.find(x=>x.id===mtId);if(!mt)return;
   const selTopics={},picked={},counts={},custom={},customAuto={};
-  (mt.qids||[]).forEach(id=>{const q=BY[id];if(!q)return;const k=q.s+"||"+q.t;selTopics[k]=true;picked[id]=true;counts[k]=(counts[k]||0)+1;});
+  (mt.qids||[]).forEach(id=>{const q=BY[id];if(!q)return;const k=qTKey(q);selTopics[k]=true;picked[id]=true;counts[k]=(counts[k]||0)+1;});
   Object.keys(counts).forEach(k=>{custom[k]=String(counts[k]);customAuto[k]=true;});
   V.mtForm={editMtId:mt.id,title:mt.title,startAt:toLocalInput(mt.startAt),endAt:toLocalInput(mt.endAt),durMin:mt.dur?String(Math.round(mt.dur/60)):"",neg:mt.neg!=null?mt.neg:NEG,lockOpt:!!mt.lockOpt,status:mt.status==="paused"?"paused":"active",exUsed:true,selTopics,picked,custom,customAuto,subjOrder:(mt.subjOrder||[]).slice(),mode:mt.mode||"subject",order:mt.order||"rand",tot:(mt.qids||[]).length,hasScores:0,pickDiff:""};
   DB.collection("modelTests").doc(mt.id).collection("scores").get().then(sn=>{if(V.mtForm&&V.mtForm.editMtId===mt.id&&sn.size){V.mtForm.hasScores=sn.size;render();}}).catch(()=>{});
@@ -4114,18 +4210,18 @@ function createModelTest(){
   const modeEl=document.getElementById("mt_mode"),ordEl=document.getElementById("mt_order"),modeVal=modeEl?modeEl.value:(f.mode||"subject"),ordVal=ordEl?ordEl.value:(f.order||"rand");
   const exUsed=document.getElementById("mt_ex_used").checked,totReq=+gv("mt_tot")||50,selTop=f.selTopics||{},activeKeys=Object.keys(selTop).filter(k=>selTop[k]);
   if(!activeKeys.length){alert("কমপক্ষে একটি টপিক নির্বাচন করুন।");return;}
-  const pickedMap=f.picked||{},pickedIds=Object.keys(pickedMap).filter(id=>pickedMap[id]&&BY[id]&&selTop[BY[id].s+"||"+BY[id].t]),custom=f.custom||{},finalIds=[],customAdded={};
+  const pickedMap=f.picked||{},pickedIds=Object.keys(pickedMap).filter(id=>pickedMap[id]&&BY[id]&&selTop[qTKey(BY[id])]),custom=f.custom||{},finalIds=[],customAdded={};
   activeKeys.forEach(k=>{
-    const [s,t]=k.split("||"),pk=pickedIds.filter(id=>BY[id].s===s&&BY[id].t===t),cv=Math.min(+custom[k]||0,mtAvail(s,t,f));
+    const {s,g,t}=splitTKey(k),pk=pickedIds.filter(id=>qTKey(BY[id])===k),cv=Math.min(+custom[k]||0,mtAvail(s,t,f,g));
     if(cv<=0){pk.forEach(id=>finalIds.push(id));return;}
     customAdded[k]=true;if(pk.length>=cv){(ordVal==="serial"?pk.slice().sort((a,b)=>((BY[a]&&BY[a].ord)||0)-((BY[b]&&BY[b].ord)||0)):shuffle(pk)).slice(0,cv).forEach(id=>finalIds.push(id));return;}
     pk.forEach(id=>finalIds.push(id));
-    const remPool=Q.filter(x=>x.s===s&&x.t===t&&!finalIds.includes(x.id)&&(!exUsed||!isLockedByOtherMT(x,f.editMtId)));
+    const remPool=Q.filter(x=>qTKey(x)===k&&!finalIds.includes(x.id)&&(!exUsed||!isLockedByOtherMT(x,f.editMtId)));
     (ordVal==="serial"?remPool:shuffle(remPool)).slice(0,cv-pk.length).forEach(x=>finalIds.push(x.id));
   });
   const remNeed=totReq-finalIds.length;
   if(remNeed>0){
-    const autoCands=Q.filter(x=>activeKeys.includes(x.s+"||"+x.t)&&!finalIds.includes(x.id)&&!customAdded[x.s+"||"+x.t]&&(!exUsed||!isLockedByOtherMT(x,f.editMtId)));
+    const autoCands=Q.filter(x=>activeKeys.includes(qTKey(x))&&!finalIds.includes(x.id)&&!customAdded[qTKey(x)]&&(!exUsed||!isLockedByOtherMT(x,f.editMtId)));
     (ordVal==="serial"?autoCands.slice(0,remNeed):weightedPick(autoCands,remNeed)).forEach(x=>finalIds.push(x.id));
   }
   if(!finalIds.length){alert("কোনো প্রশ্ন নির্বাচিত হয়নি। উপলব্ধ প্রশ্ন বা টপিক সংখ্যা চেক করুন।");return;}
@@ -4256,11 +4352,11 @@ function topicTree(){
     '<div class="panel"><button class="btn mt-0" data-act="adm-mt">🏆 লাইভ মডেল টেস্ট ম্যানেজমেন্ট</button><button class="btn alt" data-act="adm-topics">📚 টপিক লিস্ট ম্যানেজার</button><button class="btn alt" data-act="adm-reqs">অনুরোধ ও রিস্টোর (<span id="adm-notif-cnt">'+bn(totNotif)+'</span>)</button><button class="btn alt" data-act="usagelog-open">📋 ব্যবহার লগ</button><button class="btn alt" data-act="hist-open">📁 ইমপোর্ট ইতিহাস ও ট্র্যাশ</button><button class="btn alt" id="adm-undo">↶ আনডু</button><button class="btn alt" id="adm-redo">↷ আবার করুন</button><button class="btn alt" id="adm-new">+ নতুন প্রশ্ন যোগ করুন</button></div>'+importPanel();
 }
 function topicView(){
-  const [s,t]=V.adm.key.split("||"),L=optL(),qs=Q.filter(x=>x.s===s&&x.t===t),unv=qs.filter(x=>!!x.v).length,b=batchInfo(qs),sort=V.adm.sort||"new",txt=(V.adm.text||"").trim().toLowerCase();
-  let h=backBtn("back")+'<h1 data-notr>'+esc(s)+' – '+esc(tlabel(t))+'</h1><p class="meta">মোট '+bn(qs.length)+'টি'+(unv?' · যাচাই বাকি '+bn(unv)+'টি':' · সব যাচাইকৃত')+(b.last?' · সর্বশেষ ইমপোর্ট: '+bn(b.n)+'টি ('+fmtDay(b.last)+')':'')+'</p>';
+  const {s,g,t}=splitTKey(V.adm.key),L=optL(),qs=Q.filter(x=>qTKey(x)===V.adm.key),unv=qs.filter(x=>!!x.v).length,b=batchInfo(qs),sort=V.adm.sort||"new",txt=(V.adm.text||"").trim().toLowerCase();
+  let h=backBtn("back")+'<h1 data-notr>'+esc(s)+(g&&g!==s?' ('+esc(g)+')':'')+' – '+esc(tlabel(t))+'</h1><p class="meta">মোট '+bn(qs.length)+'টি'+(unv?' · যাচাই বাকি '+bn(unv)+'টি':' · সব যাচাইকৃত')+(b.last?' · সর্বশেষ ইমপোর্ট: '+bn(b.n)+'টি ('+fmtDay(b.last)+')':'')+'</p>';
   h+='<div class="btn-row mb-10"><button class="btn alt sm" data-act="lock-all" data-v="1">🔒 সব তালা লাগান</button><button class="btn alt sm" data-act="lock-all" data-v="0">🔓 সব তালা খুলুন</button><button class="btn alt sm" data-act="lock-sel" data-v="1">🔒 নির্বাচিতে তালা</button><button class="btn alt sm" data-act="lock-sel" data-v="0">🔓 নির্বাচিতে খোলা</button></div>';
   h+='<div class="btn-row mb-10"><button class="btn alt sm" data-act="topic-verify"'+(unv?'':' disabled')+'>✓ সব যাচাইকৃত মার্ক করুন</button><button class="btn alt sm" data-act="topic-rename">✎ টপিক রিনেম করুন</button></div>';
-  if(V.tlRename&&V.tlRename.origS===s&&V.tlRename.origT===t)h+=tlRenameBoxHtml();
+  if(V.tlRename&&V.tlRename.origS===s&&V.tlRename.origG===g&&V.tlRename.origT===tlabel(t))h+=tlRenameBoxHtml();
   h+='<div class="panel"><div class="row"><label>সাজানো</label><select data-admsort="1"><option value="new"'+(sort==="new"?" selected":"")+'>নতুন আগে</option><option value="old"'+(sort==="old"?" selected":"")+'>পুরনো আগে</option><option value="ord"'+(sort==="ord"?" selected":"")+'>মূল ক্রম</option></select></div><div class="row"><label>খুঁজুন</label><input type="text" data-admtext="1" value="'+esc(V.adm.text||"")+'"></div></div>';
   const list=qs.filter(x=>!txt||x._srch.includes(txt)).sort((a,b)=>sort==="ord"?(a.ord||0)-(b.ord||0):(sort==="old"?(((a.ib||0)-(b.ib||0))||((a.ord||0)-(b.ord||0))):(((b.ib||0)-(a.ib||0))||((a.ord||0)-(b.ord||0)))));
   h+='<p class="meta">'+bn(list.length)+'টি দেখাচ্ছে'+(list.length>100?' (প্রথম ১০০টি)':'')+'</p>';
@@ -4444,7 +4540,6 @@ function usrExamView(){
   shown.forEach(id=>{const q=BY[id],a=(x.a||{})[id],kind=a===undefined?"skip":(a===q.a?"right":"wrong");h+=card(q,a,st.wrong[id]?'<span>এখনো ভুল</span>':(kind==="wrong"?'<span>সঠিক করেছে</span>':''),true);});
   return h;
 }
-
 /* ===== ১৫. অনুবাদ (TR_PAIRS) ও রেন্ডার ===== */
 const TR_PAIRS=[
   ["(সব বিষয়ে কাস্টম সংখ্যা দেওয়া থাকায় উপরের প্রশ্ন সংখ্যা প্রযোজ্য নয়)","(Custom count set for all subjects; total count above is not used)"],
@@ -4959,7 +5054,7 @@ function refreshUWrongSelUI(){
   if(bEl){bEl.disabled=!totalTicked;bEl.textContent=tr("📊 Slide ("+bn(totalTicked)+"টি)");}
 }
 
-document.addEventListener("click",e=>{if(!e.target.closest(".sugg-wrap"))closeSuggs();});const SUGG_ID_MAP={a_i:"i",a_u:"au",a_y:"ay",a_g_custom:"ag",tl_s:"tls",tl_g:"tlg",tl_ren_s:"rens",tl_ren_g:"reng",home_src_inst:"homeinst",home_src_unit:"homeunit",home_src_sess:"homesess",mt_pick_inst_inp:"mtinst",mt_pick_unit_inp:"mtunit",mt_pick_sess_inp:"mtsess"};
+document.addEventListener("click",e=>{if(!e.target.closest(".sugg-wrap"))closeSuggs();});const SUGG_ID_MAP={a_i:"i",a_u:"au",a_y:"ay",a_g:"ag",tl_s:"tls",tl_g:"tlg",tl_ren_s:"rens",tl_ren_g:"reng",home_src_inst:"homeinst",home_src_unit:"homeunit",home_src_sess:"homesess",mt_pick_inst_inp:"mtinst",mt_pick_unit_inp:"mtunit",mt_pick_sess_inp:"mtsess"};
 app.addEventListener("focusin",e=>{const k=SUGG_ID_MAP[e.target.id];if(k)showSugg(k,"");else if(e.target.id&&e.target.id.indexOf("imp_ng_")===0)showSugg("impng","");});
 app.addEventListener("click",e=>{
   let t=e.target;
@@ -4976,7 +5071,7 @@ app.addEventListener("click",e=>{
     if(k==="i"){const el=document.getElementById("a_i");if(el)el.value=val;}
     else if(k==="au"){const el=document.getElementById("a_u");if(el)el.value=val;}
     else if(k==="ay"){const el=document.getElementById("a_y");if(el)el.value=val;}
-    else if(k==="ag"){const el=document.getElementById("a_g_custom");if(el)el.value=val;}
+    else if(k==="ag"){const el=document.getElementById("a_g");if(el)el.value=val;}
     else if(k==="tls"){const el=document.getElementById("tl_s");if(el)el.value=val;}
     else if(k==="tlg"){const el=document.getElementById("tl_g");if(el)el.value=val;}
     else if(k==="rens"){const el=document.getElementById("tl_ren_s");if(el)el.value=val;updateRenamePreview();}
@@ -5075,9 +5170,9 @@ app.addEventListener("click",e=>{
   if(act==="myreqs")return navPush(()=>{V.screen="myreqs";loadMyReqs();});
   if(["myreqs-back","mtlb-back","reqs-back","usrback","uwrongback","ubackexam","wrongback","back","mt-back","ulog-back","topics-back","mt-folder-back","trash-back","utrash-back","req-back"].includes(act))return stepBack();
   if(act==="weak-prac"){
-    const kp=t.dataset.key.split("||"),cands=Q.filter(x=>x.s===kp[0]&&x.t===kp[1]);
+    const wk=splitTKey(t.dataset.key),cands=Q.filter(x=>qTKey(x)===t.dataset.key);
     const pick=shuffle(cands.filter(x=>!!S.wrong[x.id])).concat(shuffle(cands.filter(x=>!S.wrong[x.id]&&!S.seen[x.id])),shuffle(cands.filter(x=>!S.wrong[x.id]&&!!S.seen[x.id]))).slice(0,15).map(x=>x.id);
-    if(pick.length)begin(pick,"দুর্বল টপিক: "+tlabel(kp[1]));return;
+    if(pick.length)begin(pick,"দুর্বল টপিক: "+tlabel(wk.t));return;
   }
   if(act==="go-reqs")return navPush(()=>{Object.assign(V,{tab:"admin",screen:null,edit:null,adm:null,admReqs:true,reqRev:null,reqTab:"pending",reqSel:{}});loadPendingCount();watchMTRestoreReqs();watchPendingUsers();});
   if(act==="adm-reqs")return navPush(()=>{Object.assign(V,{admReqs:true,reqRev:null,reqTab:"pending",reqSel:{}});loadPendingCount();watchMTRestoreReqs();watchPendingUsers();});
@@ -5102,29 +5197,30 @@ app.addEventListener("click",e=>{
   if(act==="adm-topics")return navPush(()=>{V.admTopics=true;V.tlRename=null;V.tlSel={};});
   if(act==="tl-bulk-del")return bulkDeleteTopics();
   if(act==="tl-sel-none"){V.tlSel={};const yts=app.scrollTop;render();app.scrollTop=yts;return;}
+  if(act==="tl-migrate")return migrateTopicPrefixes(false);
   if(act==="tl-add"){
-    const sN=gv("tl_s"),gN=gv("tl_g"),rawT=gv("tl_t");if(!sN||!rawT){alert("বিষয় ও টপিকের নাম লিখুন।");return;}
-    const tN=(gN&&!splitGroup(rawT).g)?joinGroupTopic(gN,rawT):rawT;
+    const sN=gv("tl_s"),gN=normGrp(sN,gv("tl_g")),rawT=gv("tl_t");if(!sN||!rawT){alert("বিষয় ও টপিকের নাম লিখুন।");return;}
     if(!TOPIC_LIST.length)TOPIC_LIST=masterTopics().slice();
-    if(TOPIC_LIST.some(it=>normKey(it.s)===normKey(sN)&&normKey(it.t)===normKey(tN))){alert("এই টপিকটি আগে থেকেই তালিকায় আছে।");return;}
-    TOPIC_LIST.push({s:sN,t:tN});V.subOpen=V.subOpen||{};V.subOpen["topics||"+sN]=true;saveTopicConfig().then(()=>render());return;
+    const nk=tKey(sN,gN,rawT);
+    if(TOPIC_LIST.some(it=>tKey(it.s,it.g||gname(it),tlabel(it.t))===nk)){alert("এই টপিকটি আগে থেকেই তালিকায় আছে।");return;}
+    TOPIC_LIST.push({s:sN,g:gN,t:rawT});V.subOpen=V.subOpen||{};V.subOpen["topics||"+sN]=true;saveTopicConfig().then(()=>render());return;
   }
   if(act==="tl-up"||act==="tl-down"){
     const idx=+t.dataset.idx,item=TOPIC_LIST[idx];if(!item)return;
-    const grp=gname(item),grpIdx=[];TOPIC_LIST.forEach((it,k)=>{if(it.s===item.s&&gname(it)===grp)grpIdx.push(k);});
+    const grp=item.g||gname(item),grpIdx=[];TOPIC_LIST.forEach((it,k)=>{if(it.s===item.s&&(it.g||gname(it))===grp)grpIdx.push(k);});
     const p0=grpIdx.indexOf(idx),p1=act==="tl-up"?p0-1:p0+1;
     if(p0>=0&&p1>=0&&p1<grpIdx.length){const j0=grpIdx[p1],tmp=TOPIC_LIST[idx];TOPIC_LIST[idx]=TOPIC_LIST[j0];TOPIC_LIST[j0]=tmp;saveTopicConfig();const ytl=app.scrollTop;render();app.scrollTop=ytl;}return;
   }
   if(act==="tl-view")return navPush(()=>{V.tlRename=null;V.adm={key:t.dataset.key,sort:"new",text:""};});
-  if(act==="tl-ren"){const itR=TOPIC_LIST[+t.dataset.idx];if(itR)topicBulkRename(itR.s,itR.t);return;}
+  if(act==="tl-ren"){const itR=TOPIC_LIST[+t.dataset.idx];if(itR)topicBulkRename(itR.s,itR.t,itR.g);return;}
   if(act==="tl-ren-save")return saveTopicRename();
   if(act==="tl-ren-cancel"){V.tlRename=null;return render();}
   if(act==="tl-del")return deleteTopicAndQuestions(+t.dataset.idx);
   if(act==="usagelog-open")return navPush(()=>{V.admLog=true;V.ulog={items:[],lastDoc:null,hasMore:false,loading:false,err:"",q:"",type:"all"};});
   if(act==="ulog-refresh"){V.ulog.items=[];V.ulog.lastDoc=null;V.ulog.hasMore=false;return loadUsageLogs(true);}
   if(act==="ulog-more")return loadUsageLogs(false);
-  if(act==="topic-verify"&&V.adm&&V.adm.key){const [s,tp]=V.adm.key.split("||");return topicBulkVerify(s,tp);}
-  if(act==="topic-rename"&&V.adm&&V.adm.key){const [s,tp]=V.adm.key.split("||");return topicBulkRename(s,tp);}
+  if(act==="topic-verify"&&V.adm&&V.adm.key){const {s,g,t:tp}=splitTKey(V.adm.key);return topicBulkVerify(s,tp,g);}
+  if(act==="topic-rename"&&V.adm&&V.adm.key){const {s,g,t:tp}=splitTKey(V.adm.key);return topicBulkRename(s,tp,g);}
   if(act==="edit"||act==="uedit")return navPush(()=>{V.edit=t.dataset.qid;});
   if(act==="edit-dup-switch"){
     if(confirm("নতুন প্রশ্নের তথ্য বাতিল করে আগের প্রশ্নটি এডিট করতে চান?")){
@@ -5189,7 +5285,7 @@ app.addEventListener("click",e=>{
     const curSub=V.usrSubj||"",curTop=V.usrTopic||"";
     currentAdminWrongList().filter(q=>{
       if(curSub&&q.s!==curSub)return false;
-      if(curTop&&(q.s+"||"+q.t)!==curTop)return false;
+      if(curTop&&qTKey(q)!==curTop)return false;
       return true;
     }).forEach(q=>{V.uWrongSel[q.id]=true;});
     const yw=app.scrollTop;render();app.scrollTop=yw;return;
@@ -5225,7 +5321,7 @@ app.addEventListener("click",e=>{
   if(act==="uexam")return navPush(()=>{V.usrExam=t.dataset.exid;V.usrFilter="wrong";});
   if(t.dataset.ufilter){V.usrFilter=t.dataset.ufilter;return render();}
   if(act==="lock-all"||act==="lock-sel"){
-    const [s,tp]=((V.adm&&V.adm.key)||"").split("||"),base=Q.filter(x=>x.s===s&&x.t===tp),pick=act==="lock-all"?base:base.filter(x=>V.lockSel&&V.lockSel[x.id]);
+    const ak=(V.adm&&V.adm.key)||"",base=Q.filter(x=>qTKey(x)===ak),pick=act==="lock-all"?base:base.filter(x=>V.lockSel&&V.lockSel[x.id]);
     if(!pick.length){alert("কোনো প্রশ্ন বাছা হয়নি");return;}const val=t.dataset.v==="1";V.lockSel={};
     return writeAll(pick.map(x=>Object.assign({},x,{lock:val})),val?"তালা লাগানো (বাছাই)":"তালা খোলা (বাছাই)",true,false);
   }
@@ -5239,8 +5335,7 @@ app.addEventListener("click",e=>{
     const idx=+t.dataset.i,x=V.imp&&V.imp.items&&V.imp.items.find(it=>it.i===idx);
     if(x){
       const gVal=gv("imp_ng_"+idx),rawT=gv("imp_nt_"+idx);if(!rawT){alert("নতুন টপিকের নাম লিখুন।");return;}
-      const newT=(gVal&&!splitGroup(rawT).g)?joinGroupTopic(gVal,rawT):rawT;
-      x.customT=newT;impApplyTopicToItem(x,newT);V.imp.topEdit=null;
+      x.customG=normGrp(impEffSubj(x),gVal);x.customT=rawT;impApplyTopicToItem(x,rawT,x.customG);V.imp.topEdit=null;
     }
     const y=app.scrollTop;render();app.scrollTop=y;return;
   }
@@ -5347,7 +5442,7 @@ app.addEventListener("click",e=>{
   if(act==="revq"){V.rev=V.rev||{};V.rev[t.dataset.qid]=!V.rev[t.dataset.qid];const yr=app.scrollTop;render();app.scrollTop=yr;return;}
   if(act==="mt-pick-done"){
     const pk=V.admPickKey;
-    if(pk){const [ps,pt]=pk.split("||"),cntP=Q.filter(x=>x.s===ps&&x.t===pt&&V.mtForm.picked&&V.mtForm.picked[x.id]).length;V.mtForm.custom=V.mtForm.custom||{};V.mtForm.customAuto=V.mtForm.customAuto||{};if(cntP===0){if(V.mtForm.customAuto[pk]){delete V.mtForm.custom[pk];delete V.mtForm.customAuto[pk];}}else if(!V.mtForm.custom[pk]||V.mtForm.customAuto[pk]){V.mtForm.custom[pk]=String(cntP);V.mtForm.customAuto[pk]=true;}}
+    if(pk){const cntP=Q.filter(x=>qTKey(x)===pk&&V.mtForm.picked&&V.mtForm.picked[x.id]).length;V.mtForm.custom=V.mtForm.custom||{};V.mtForm.customAuto=V.mtForm.customAuto||{};if(cntP===0){if(V.mtForm.customAuto[pk]){delete V.mtForm.custom[pk];delete V.mtForm.customAuto[pk];}}else if(!V.mtForm.custom[pk]||V.mtForm.customAuto[pk]){V.mtForm.custom[pk]=String(cntP);V.mtForm.customAuto[pk]=true;}}
     V.admPickKey=null;render();app.scrollTop=V.mtFormScroll||0;return;
   }
   if(act==="mt-join"){
@@ -5411,7 +5506,7 @@ app.addEventListener("change",e=>{
   if(t.dataset.mtgrp){
     const [gs,gg]=t.dataset.mtgrp.split("||");
     V.mtForm.selTopics=V.mtForm.selTopics||{};
-    Q.forEach(x=>{if(x.s===gs&&gname(x)===gg)V.mtForm.selTopics[x.s+"||"+x.t]=t.checked;});
+    Q.forEach(x=>{if(x.s===gs&&gname(x)===gg)V.mtForm.selTopics[qTKey(x)]=t.checked;});
     const y=app.scrollTop;render();app.scrollTop=y;return;
   }
   if(t.dataset.histq!==undefined){V.histState.q=t.value;return render();}
@@ -5420,11 +5515,12 @@ app.addEventListener("change",e=>{
     const idx=+t.dataset.i,x=V.imp&&V.imp.items.find(it=>it.i===idx);
     if(x){
       if(t.value==="__imp_new__"){
-        const effS=impEffSubj(x),curT=impEffTopic(x),sp=splitGroup(curT);
-        V.imp.topEdit={i:idx,s:effS,g:sp.g||(gname({s:effS,t:curT})!==effS?gname({s:effS,t:curT}):""),t:sp.t};
+        const effS=impEffSubj(x),curT=tlabel(impEffTopic(x)),curG=normGrp(effS,impEffGroup(x));
+        V.imp.topEdit={i:idx,s:effS,g:curG,t:curT};
       }else{
         if(V.imp.topEdit&&V.imp.topEdit.i===idx)V.imp.topEdit=null;
-        impApplyTopicToItem(x,t.value);
+        const opt=t.options&&t.options[t.selectedIndex],optG=(opt&&opt.dataset&&opt.dataset.g!==undefined)?opt.dataset.g:undefined;
+        impApplyTopicToItem(x,t.value,optG);
       }
     }
     const y=app.scrollTop;render();app.scrollTop=y;return;
@@ -5444,7 +5540,7 @@ app.addEventListener("change",e=>{
     V.mtForm.picked=V.mtForm.picked||{};V.mtForm.picked[t.dataset.qid]=t.checked;
     const cardEl=t.closest(".card");if(cardEl){cardEl.style.borderColor=t.checked?"var(--accent)":"";cardEl.style.background=t.checked?"rgba(47,91,234,.10)":"";}
     const cntEl=document.getElementById("mt-pick-cnt");
-    if(cntEl&&V.admPickKey){const [s,tp]=V.admPickKey.split("||");cntEl.textContent=bn(Q.filter(x=>x.s===s&&x.t===tp&&V.mtForm.picked[x.id]).length);}
+    if(cntEl&&V.admPickKey){cntEl.textContent=bn(Q.filter(x=>qTKey(x)===V.admPickKey&&V.mtForm.picked[x.id]).length);}
     return;
   }
   if(t.dataset.mtcust){
@@ -5478,8 +5574,10 @@ app.addEventListener("change",e=>{
     const at=document.getElementById("a_t");
     if(at){
       at.innerHTML=admTopicOpts(t.value,"");
-      const wrap=document.getElementById("a_new_top_wrap"),ginp=document.getElementById("a_g_custom"),cinp=document.getElementById("a_t_custom");
-      if(wrap)wrap.style.display="none";if(ginp)ginp.value="";if(cinp)cinp.value="";
+      const wrap=document.getElementById("a_new_top_wrap"),agEl=document.getElementById("a_g"),cinp=document.getElementById("a_t_custom");
+      if(wrap)wrap.style.display="none";if(cinp)cinp.value="";
+      const opt=at.options&&at.options[at.selectedIndex];
+      if(agEl)agEl.value=(opt&&opt.dataset&&opt.dataset.g!==undefined)?opt.dataset.g:"";
       syncAdminExpTopic(t.value,at.value);
     }
     const ib=document.getElementById("adm-idmode-box");
@@ -5487,11 +5585,13 @@ app.addEventListener("change",e=>{
     return;
   }
   if(t.id==="a_t"){
-    const wrap=document.getElementById("a_new_top_wrap"),ginp=document.getElementById("a_g_custom"),cinp=document.getElementById("a_t_custom");
+    const wrap=document.getElementById("a_new_top_wrap"),agEl=document.getElementById("a_g"),cinp=document.getElementById("a_t_custom");
     if(t.value==="__new__"){
       if(wrap)wrap.style.display="block";if(cinp){cinp.focus();if(cinp.value)syncAdminExpTopic(gv("a_s"),cinp.value);}
     }else{
-      if(wrap)wrap.style.display="none";if(ginp)ginp.value="";if(cinp)cinp.value="";
+      if(wrap)wrap.style.display="none";if(cinp)cinp.value="";
+      const opt=t.options&&t.options[t.selectedIndex];
+      if(agEl)agEl.value=(opt&&opt.dataset&&opt.dataset.g!==undefined)?opt.dataset.g:"";
       syncAdminExpTopic(gv("a_s"),t.value);
     }
     return;
@@ -5512,12 +5612,12 @@ app.addEventListener("change",e=>{
   if(t.dataset.admtext){V.adm.text=t.value;return render();}
   if(t.dataset.subn!==undefined){c.subN=c.subN||{};const sv=t.value.trim();if(!sv||+sv<=0)delete c.subN[t.dataset.subn];else c.subN[t.dataset.subn]=sv;savePrefs(false);const y=app.scrollTop;render();app.scrollTop=y;return;}
   if(t.dataset.favsubn!==undefined){c.favSubN=c.favSubN||{};const sv=t.value.trim();if(!sv||+sv<=0)delete c.favSubN[t.dataset.favsubn];else c.favSubN[t.dataset.favsubn]=sv;savePrefs(false);const y=app.scrollTop;render();app.scrollTop=y;return;}
-  if(t.dataset.grp){const gp=t.dataset.grp.split("||");Q.forEach(x=>{if(x.s===gp[0]&&gname(x)===gp[1])c.topics[x.s+"||"+x.t]=t.checked;});savePrefs(false);const y=app.scrollTop;render();app.scrollTop=y;return;}
+  if(t.dataset.grp){const gp=t.dataset.grp.split("||");Q.forEach(x=>{if(x.s===gp[0]&&gname(x)===gp[1])c.topics[qTKey(x)]=t.checked;});savePrefs(false);const y=app.scrollTop;render();app.scrollTop=y;return;}
   if(t.dataset.lkind){
     const k=t.dataset.lkind;V.lsel=V.lsel||{};V.lsel[k]=V.lsel[k]||{};const m=V.lsel[k];
     if(t.dataset.ltop)m[t.dataset.ltop]=t.checked;
-    else if(t.dataset.lsub)Q.forEach(x=>{if(x.s===t.dataset.lsub&&S[k][x.id])m[x.s+"||"+x.t]=t.checked;});
-    else if(t.dataset.lgrp){const gq=t.dataset.lgrp.split("||");Q.forEach(x=>{if(x.s===gq[0]&&gname(x)===gq[1]&&S[k][x.id])m[x.s+"||"+x.t]=t.checked;});}
+    else if(t.dataset.lsub)Q.forEach(x=>{if(x.s===t.dataset.lsub&&S[k][x.id])m[qTKey(x)]=t.checked;});
+    else if(t.dataset.lgrp){const gq=t.dataset.lgrp.split("||");Q.forEach(x=>{if(x.s===gq[0]&&gname(x)===gq[1]&&S[k][x.id])m[qTKey(x)]=t.checked;});}
     const y=app.scrollTop;render();app.scrollTop=y;return;
   }
   if(t.dataset.cfg){
@@ -5528,7 +5628,7 @@ app.addEventListener("change",e=>{
     }
   }
   else if(t.dataset.top){c.topics[t.dataset.top]=t.checked;savePrefs(false);}
-  else if(t.dataset.sub){Q.forEach(x=>{if(x.s===t.dataset.sub)c.topics[x.s+"||"+x.t]=t.checked;});savePrefs(false);}
+  else if(t.dataset.sub){Q.forEach(x=>{if(x.s===t.dataset.sub)c.topics[qTKey(x)]=t.checked;});savePrefs(false);}
   const y=app.scrollTop;render();app.scrollTop=y;
 });
 
@@ -5561,7 +5661,7 @@ app.addEventListener("input",e=>{
     const sub=t.dataset.imppfx,cleanP=t.value.toUpperCase().replace(/[^A-Z]/g,"");if(V.imp){V.imp.customPfx=V.imp.customPfx||{};V.imp.customPfx[sub]=cleanP;}if(t.value!==cleanP)t.value=cleanP;
     if(V.imp)V.imp.items.forEach(x=>{if(x.status==="new"&&!x.json.id&&resolvedItemSubj(x)===sub){const el=document.querySelector('[data-impid="'+x.i+'"]');if(el)el.textContent=cleanP?(cleanP+"…"):"অক্ষর দিন";}});
   }
-  else if(t.id==="a_i")showSugg("i",t.value);else if(t.id==="a_u")showSugg("au",t.value);else if(t.id==="a_y")showSugg("ay",t.value);else if(t.id==="a_g_custom")showSugg("ag",t.value);
+  else if(t.id==="a_i")showSugg("i",t.value);else if(t.id==="a_u")showSugg("au",t.value);else if(t.id==="a_y")showSugg("ay",t.value);else if(t.id==="a_g")showSugg("ag",t.value);
   else if(t.id==="home_src_inst")showSugg("homeinst",t.value);
   else if(t.id==="home_src_unit")showSugg("homeunit",t.value);
   else if(t.id==="home_src_sess")showSugg("homesess",t.value);
