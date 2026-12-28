@@ -4053,8 +4053,11 @@ function planMTMetrics(f){
       if(remList.length){if(!autoBySub[s]){autoBySub[s]=[];autoSubs.push(s);}autoBySub[s]=autoBySub[s].concat(remList);autoPool=autoPool.concat(remList);}
     }
   });
-  const autoNeed=Math.max(0,totReq-fixedCount),actualAuto=Math.min(autoNeed,autoPool.length),finalTotal=fixedCount+actualAuto;
-  if(actualAuto>0&&autoPool.length){
+  const isDraft=(f.status==="paused");
+  const autoNeed=isDraft?0:Math.max(0,totReq-fixedCount);
+  const actualAuto=isDraft?0:Math.min(autoNeed,autoPool.length);
+  const finalTotal=isDraft?fixedCount:(fixedCount+actualAuto);
+  if(!isDraft&&actualAuto>0&&autoPool.length){
     let rem=actualAuto;const aLen=autoPool.length;
     autoSubs.forEach((s,idx)=>{
       const av=autoBySub[s].length,est=(idx===autoSubs.length-1)?Math.min(rem,av):Math.min(av,rem,Math.round(actualAuto*av/aLen));
@@ -4066,7 +4069,7 @@ function planMTMetrics(f){
     });
   }
   const dTot=ezW+mdW+hdW,ezP=dTot?Math.round(ezW/dTot*100):0,mdP=dTot?Math.round(mdW/dTot*100):0,hdP=dTot?Math.max(0,100-ezP-mdP):0;
-  return {act,totReq,totalAvail,fixedCount,actualAuto,finalTotal,totalTicked,effPicked,subCounts,ezP,mdP,hdP,warn};
+  return {act,totReq,totalAvail,fixedCount,actualAuto,finalTotal,totalTicked,effPicked,subCounts,ezP,mdP,hdP,warn,isDraft};
 }
 function mtPreview(f,pm){
   pm=pm||planMTMetrics(f);
@@ -4074,13 +4077,23 @@ function mtPreview(f,pm){
   const pickedTxt=pm.effPicked===pm.totalTicked?bn(pm.effPicked):(bn(pm.effPicked)+"/"+bn(pm.totalTicked));
   const subsOrder=[];Object.keys(pm.subCounts).sort((a,b)=>subjRank(a)-subjRank(b)).forEach(s=>{if(pm.subCounts[s]>0)subsOrder.push('<span data-notr>'+esc(s)+'</span> <b>'+bn(pm.subCounts[s])+'</b>');});
   let h='<div class="panel m-0" style="background:var(--okbg);border:1.5px solid var(--accent);box-shadow:0 4px 12px rgba(0,0,0,.08)">';
-  h+='<div>🎯 <span data-notr>Target</span>: <b>'+bn(pm.totReq)+'</b> (<span data-notr>F: '+bn(pm.fixedCount)+' · A: '+bn(pm.actualAuto)+'</span>) · ✋ <span data-notr>Picked</span>: <b>'+pickedTxt+'</b> · <span data-notr>Avail</span>: <b>'+bn(pm.totalAvail)+'</b></div>';
-  h+='<div style="margin-top:4px">📚 বণ্টন ('+bn(pm.finalTotal)+'টি): '+(subsOrder.length?subsOrder.join(' · '):'–')+' · 🟢 '+bn(pm.ezP)+'% · 🟡 '+bn(pm.mdP)+'% · 🔴 '+bn(pm.hdP)+'%</div>';
+  if(pm.isDraft){
+    h+='<div>📝 <span data-notr>ড্রাফট মোড</span>: মোট বাছাই <b>'+bn(pm.fixedCount)+'</b>টি (কোনো অটো-পিক হবে না) · ✋ <span data-notr>Picked</span>: <b>'+pickedTxt+'</b> · <span data-notr>Avail</span>: <b>'+bn(pm.totalAvail)+'</b></div>';
+    h+='<div style="margin-top:4px">📚 বর্তমান বণ্টন ('+bn(pm.finalTotal)+'টি): '+(subsOrder.length?subsOrder.join(' · '):'–')+' · 🟢 '+bn(pm.ezP)+'% · 🟡 '+bn(pm.mdP)+'% · 🔴 '+bn(pm.hdP)+'%</div>';
+  }else{
+    h+='<div>🎯 <span data-notr>Target</span>: <b>'+bn(pm.totReq)+'</b> (<span data-notr>F: '+bn(pm.fixedCount)+' · A: '+bn(pm.actualAuto)+'</span>) · ✋ <span data-notr>Picked</span>: <b>'+pickedTxt+'</b> · <span data-notr>Avail</span>: <b>'+bn(pm.totalAvail)+'</b></div>';
+    h+='<div style="margin-top:4px">📚 বণ্টন ('+bn(pm.finalTotal)+'টি): '+(subsOrder.length?subsOrder.join(' · '):'–')+' · 🟢 '+bn(pm.ezP)+'% · 🟡 '+bn(pm.mdP)+'% · 🔴 '+bn(pm.hdP)+'%</div>';
+  }
   if(pm.warn.length)h+='<div style="color:var(--bad);margin-top:4px">⚠️ <span data-notr>'+pm.warn.map(w=>esc(w)).join(' · ')+'</span></div>';
   return h+'</div>';
 }
 function mtSubmitBtnText(f,pm){
   pm=pm||planMTMetrics(f);
+  if(!pm.act.length)return 'টপিক বেছে নিন';
+  const isDraft=(f.status==="paused");
+  if(isDraft){
+    return (f.editMtId?'ড্রাফট আপডেট করুন':'ড্রাফট হিসেবে সেভ করুন')+' ('+bn(pm.fixedCount)+'টি প্রশ্ন)';
+  }
   if(pm.finalTotal<=0)return 'টপিক বেছে নিন';
   const durEl=document.getElementById("mt_dur"),durMin=durEl?+durEl.value:(+f.durMin||0),estSec=durMin>0?(durMin*60):(pm.finalTotal*SEC_PER_Q);
   return (f.editMtId?'পরিবর্তন সেভ করুন':'মডেল টেস্ট তৈরি ও পাবলিশ করুন')+' ('+bn(pm.finalTotal)+'টি · '+fmtSec(estSec)+')';
@@ -4124,10 +4137,19 @@ function admMTFormView(){
 }
 function openEditModelTest(mtId){
   const mt=MT_LIST.find(x=>x.id===mtId);if(!mt)return;
-  const selTopics={},picked={},counts={},custom={},customAuto={};
-  (mt.qids||[]).forEach(id=>{const q=BY[id];if(!q)return;const k=qTKey(q);selTopics[k]=true;picked[id]=true;counts[k]=(counts[k]||0)+1;});
-  Object.keys(counts).forEach(k=>{custom[k]=String(counts[k]);customAuto[k]=true;});
-  V.mtForm={editMtId:mt.id,title:mt.title,startAt:toLocalInput(mt.startAt),endAt:toLocalInput(mt.endAt),durMin:mt.dur?String(Math.round(mt.dur/60)):"",neg:mt.neg!=null?mt.neg:NEG,lockOpt:!!mt.lockOpt,status:mt.status==="paused"?"paused":"active",exUsed:true,selTopics,picked,custom,customAuto,subjOrder:(mt.subjOrder||[]).slice(),mode:mt.mode||"subject",order:mt.order||"rand",tot:(mt.qids||[]).length,hasScores:0,pickDiff:""};
+  let selTopics={},picked={},custom={},customAuto={};
+  if(mt.status==="paused"&&mt.draftState){
+    selTopics=Object.assign({},mt.draftState.selTopics||{});
+    picked=Object.assign({},mt.draftState.picked||{});
+    custom=Object.assign({},mt.draftState.custom||{});
+    customAuto=Object.assign({},mt.draftState.customAuto||{});
+  }else{
+    const counts={};
+    (mt.qids||[]).forEach(id=>{const q=BY[id];if(!q)return;const k=qTKey(q);selTopics[k]=true;picked[id]=true;counts[k]=(counts[k]||0)+1;});
+    Object.keys(counts).forEach(k=>{custom[k]=String(counts[k]);customAuto[k]=true;});
+  }
+  const draftTot=(mt.draftState&&mt.draftState.tot!=null)?mt.draftState.tot:((mt.qids||[]).length||50);
+  V.mtForm={editMtId:mt.id,title:mt.title,startAt:toLocalInput(mt.startAt),endAt:toLocalInput(mt.endAt),durMin:mt.dur?String(Math.round(mt.dur/60)):"",neg:mt.neg!=null?mt.neg:NEG,lockOpt:!!mt.lockOpt,status:mt.status==="paused"?"paused":"active",exUsed:true,selTopics,picked,custom,customAuto,subjOrder:(mt.subjOrder||[]).slice(),mode:mt.mode||"subject",order:mt.order||"rand",tot:draftTot,hasScores:0,pickDiff:""};
   DB.collection("modelTests").doc(mt.id).collection("scores").get().then(sn=>{if(V.mtForm&&V.mtForm.editMtId===mt.id&&sn.size){V.mtForm.hasScores=sn.size;render();}}).catch(()=>{});
   navPush(()=>{V.admMTCreate=true;});
 }
@@ -4171,18 +4193,33 @@ function createModelTest(){
     const remPool=(BY_TKEY[k]||[]).filter(x=>!finalIds.includes(x.id)&&!isMTExcluded(x,exUsed,f.editMtId,null));
     (ordVal==="serial"?remPool:shuffle(remPool)).slice(0,cv-pk.length).forEach(x=>finalIds.push(x.id));
   });
-  const remNeed=totReq-finalIds.length;
-  if(remNeed>0){
-    let autoCands=[];
-    activeKeys.forEach(k=>{if(!customAdded[k]&&BY_TKEY[k])BY_TKEY[k].forEach(x=>{if(!finalIds.includes(x.id)&&!isMTExcluded(x,exUsed,f.editMtId,null))autoCands.push(x);});});
-    (ordVal==="serial"?autoCands.slice(0,remNeed):weightedPick(autoCands,remNeed)).forEach(x=>finalIds.push(x.id));
+  const isDraft=(statusVal==="paused");
+  if(!isDraft){
+    const remNeed=totReq-finalIds.length;
+    if(remNeed>0){
+      let autoCands=[];
+      activeKeys.forEach(k=>{if(!customAdded[k]&&BY_TKEY[k])BY_TKEY[k].forEach(x=>{if(!finalIds.includes(x.id)&&!isMTExcluded(x,exUsed,f.editMtId,null))autoCands.push(x);});});
+      (ordVal==="serial"?autoCands.slice(0,remNeed):weightedPick(autoCands,remNeed)).forEach(x=>finalIds.push(x.id));
+    }
   }
-  if(!finalIds.length){alert("কোনো প্রশ্ন নির্বাচিত হয়নি। উপলব্ধ প্রশ্ন বা টপিক সংখ্যা চেক করুন।");return;}
+  if(!finalIds.length&&!isDraft){alert("কোনো প্রশ্ন নির্বাচিত হয়নি। উপলব্ধ প্রশ্ন বা টপিক সংখ্যা চেক করুন।");return;}
   const orderedIds=mtOrderIds(finalIds,modeVal,ordVal,null),cntS={},subsOrder=[];orderedIds.forEach(id=>{const s2=BY[id].s;if(!subsOrder.includes(s2))subsOrder.push(s2);cntS[s2]=(cntS[s2]||0)+1;});
   const sumLines=subsOrder.map((s2,i)=>(i+1)+". "+s2+": "+cntS[s2]+"টি").join("\r\n");
-  if(!confirm("'"+title+"' – মোট "+orderedIds.length+"টি প্রশ্ন\r\n\r\n"+sumLines+"\r\n\r\n"+(isEdit?"পরিবর্তন সেভ করবেন?":"পাবলিশ করবেন?")))return;
+  if(isDraft){
+    if(!confirm("'"+title+"' ড্রাফট হিসেবে সেভ করবেন?\r\n(নির্বাচিত প্রশ্ন: "+orderedIds.length+"টি · কোনো অতিরিক্ত প্রশ্ন অটো-পিক হবে না)"))return;
+  }else{
+    if(!confirm("'"+title+"' – মোট "+orderedIds.length+"টি প্রশ্ন\r\n\r\n"+sumLines+"\r\n\r\n"+(isEdit?"পরিবর্তন সেভ করবেন?":"পাবলিশ করবেন?")))return;
+  }
   const mtId=isEdit?f.editMtId:("mt_"+Date.now().toString(36)),finalDur=durMin>0?(durMin*60):(orderedIds.length*SEC_PER_Q),now=nextUpd();
-  const mtData={id:mtId,title,startAt,endAt,dur:finalDur,neg:negVal,lockOpt:!!f.lockOpt,qids:orderedIds,mode:modeVal,order:ordVal,createdAt:(oldMt&&oldMt.createdAt)||Date.now(),updatedAt:Date.now(),status:statusVal,scoreVer:QMETA.scoreVer||0};
+  const draftState={
+    selTopics:Object.assign({},f.selTopics||{}),
+    picked:Object.assign({},f.picked||{}),
+    custom:Object.assign({},f.custom||{}),
+    customAuto:Object.assign({},f.customAuto||{}),
+    tot:totReq
+  };
+  const mtData={id:mtId,title,startAt,endAt,dur:finalDur,neg:negVal,lockOpt:!!f.lockOpt,qids:orderedIds,mode:modeVal,order:ordVal,createdAt:(oldMt&&oldMt.createdAt)||Date.now(),updatedAt:Date.now(),status:statusVal,scoreVer:QMETA.scoreVer||0,draftState:isDraft?draftState:null};
+  if(!isDraft)delete mtData.draftState;
   const btn=document.getElementById("mt-create-submit");if(btn)btn.disabled=true;
   const oldIds=(oldMt&&oldMt.qids)||[],added=orderedIds.filter(id=>!oldIds.includes(id)),removed=oldIds.filter(id=>!orderedIds.includes(id)),titleChanged=isEdit&&oldMt&&oldMt.title!==title;
   DB.collection("modelTests").doc(mtId).set(mtData).then(()=>{
@@ -4990,7 +5027,8 @@ function render(){
 function refreshMTLiveUI(){
   const f=V.mtForm,pm=planMTMetrics(f),sumEl=document.getElementById("mt-live-sum"),btn=document.getElementById("mt-create-submit");
   if(sumEl){sumEl.innerHTML=mtPreview(f,pm);trDom(sumEl);}
-  if(btn){btn.disabled=pm.finalTotal<=0;btn.textContent=tr(mtSubmitBtnText(f,pm));}
+  const canSubmit=(f.status==="paused")?pm.act.length>0:pm.finalTotal>0;
+  if(btn){btn.disabled=!canSubmit;btn.textContent=tr(mtSubmitBtnText(f,pm));}
 }
 function refreshUWrongSelUI(){
   const totalTicked=Object.keys(V.uWrongSel||{}).filter(id=>V.uWrongSel[id]&&BY[id]).length;
@@ -5514,7 +5552,7 @@ app.addEventListener("change",e=>{
     refreshMTLiveUI();return;
   }
   if(t.id==="mt_lock_opt"){V.mtForm.lockOpt=t.checked;return;}
-  if(t.id==="mt_status"){V.mtForm.status=t.value;return;}
+  if(t.id==="mt_status"){V.mtForm.status=t.value;refreshMTLiveUI();return;}
   if(t.id==="mt_mode"){V.mtForm.mode=t.value;return;}
   if(t.id==="mt_order"){V.mtForm.order=t.value;return;}
   if(t.id==="mt-pick-filter"){V.mtForm.filter=t.value;const y=app.scrollTop;render();app.scrollTop=y;return;}
