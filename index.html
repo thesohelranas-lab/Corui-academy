@@ -59,7 +59,7 @@ select,input[type=number],input[type=datetime-local]{font:inherit;color:var(--in
 .grid2 select,.grid2 input[type=datetime-local]{width:100%}
 input[type=number]{width:90px;min-width:0}
 input[type=number].n-inactive{opacity:.58;border-color:var(--warn)}
-.n-hint{font-size:13px;font-weight:600;margin:-4px 0 6px}
+.n-hint{font-size:13px;font-weight:600;margin:-4px 0 6px;text-align:right;line-height:1.35}
 .n-hint.bad{color:var(--bad)}.n-hint.warn{color:var(--warn)}
 input[type=file]{max-width:100%;min-width:0;flex:1 1 200px}
 .tbl-wrap{width:100%;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
@@ -3574,7 +3574,7 @@ function formDirty(){
   for(let i=0;i<els.length;i++){const el=els[i],tp=el.type;if(tp==="checkbox"||tp==="radio"){if(el.checked!==el.defaultChecked)return true;}else if(el.tagName==="SELECT"){for(let j=0;j<el.options.length;j++)if(el.options[j].selected!==el.options[j].defaultSelected)return true;}else if(tp!=="button"&&tp!=="submit"&&el.value!==el.defaultValue)return true;}
   return false;
 }
-function safeRender(){if((V.edit||V.tab==="admin")&&formDirty())return false;render();return true;}
+function safeRender(){const ae=document.activeElement;if(ae&&app.contains(ae)&&((ae.tagName==="INPUT"&&!["checkbox","radio","button","submit","file"].includes(ae.type))||ae.tagName==="TEXTAREA"))return false;if((V.edit||V.tab==="admin")&&formDirty())return false;render();return true;}
 const qErrBanner=()=>(!QERR||Q.length||!UID)?"":'<div class="df-danger mb-10"><b>প্রশ্নব্যাংক লোড হয়নি।</b><div class="meta" style="margin:4px 0" data-notr>'+esc(QERR)+'</div><button class="btn sm" id="retryQ">আবার চেষ্টা করুন</button></div>';
 const dbCount=()=>Object.keys(RAW).filter(id=>RAW[id]&&!RAW[id].deleted).length;
 const snapOf=id=>RAW[id]?JSON.parse(JSON.stringify(RAW[id])):null;
@@ -6664,6 +6664,9 @@ app.addEventListener("change",e=>{
   if(t.dataset.cfg){
     c[t.dataset.cfg]=t.type==="checkbox"?t.checked:t.value;
     savePrefs(false);
+    if(t.dataset.cfg==="n"||t.dataset.cfg==="mcq"){refreshHomeLiveUI();return;}
+    if(t.dataset.cfg==="favN"){refreshFavLiveUI();return;}
+    if(t.dataset.cfg==="wrongN"){refreshWrongLiveUI();return;}
     if(["homeRevId","favRevId","pool","favPool","wrongPool","diff"].includes(t.dataset.cfg)){
       const y=app.scrollTop;render();app.scrollTop=y;return;
     }
