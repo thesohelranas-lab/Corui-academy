@@ -2113,6 +2113,7 @@ function formatSavedExplText(raw,q){
     if(/^(?:Meaning|Bangla Meaning|অর্থ)\s*:\s*$/i.test(ln.trim()))continue;
     if(!isEng){
       ln=ln.replace(/^Q\s*:/i,"প্রশ্ন:")
+           .replace(/^Pick\s*:/i,"পিক:")
            .replace(/^(?:Bangla Meaning|Meaning)\s*:/i,"অর্থ:")
            .replace(/^(?:Explanation|Exp)\s*:/i,"ব্যাখ্যা:")
            .replace(/^Ex\s*(\d+)\s*:/i,(_,d)=>"উদাহরণ "+toBnNum(d)+":")
@@ -2120,6 +2121,7 @@ function formatSavedExplText(raw,q){
            .replace(/^Note\s*:/i,"নোট:");
     }else{
       ln=ln.replace(/^প্রশ্ন\s*:/,"Q:")
+           .replace(/^পিক\s*:/,"Pick:")
            .replace(/^(?:অর্থ|Bangla Meaning)\s*:/i,"Meaning:")
            .replace(/^(?:ব্যাখ্যা|Explanation)\s*:/i,"Exp:")
            .replace(/^উদাহরণ\s*([০-৯\d]+)\s*:/,(_,d)=>"Ex "+d.replace(/[০-৯]/g,c=>"০১২৩৪৫৬৭৮৯".indexOf(c))+":")
@@ -2168,7 +2170,7 @@ function parseExplText(raw,qObj){
 const formatInlineMarkup=s=>qHtml(s).replace(/==([^\n=][\s\S]*?[^\n=]|[^\n=])==/g,"<mark>$1</mark>");
 function explHtml(raw){
   const lines=String(raw==null?"":raw).replace(/\u000d\u000a?/g,"\u000a").split("\u000a");
-  const normRe=/^((?:প্রশ্ন|অর্থ|ব্যাখ্যা|Question|Q|Bangla Meaning|Meaning|Explanation|Exp)\s*:)(.*)$/i;
+  const normRe=/^((?:প্রশ্ন|পিক|অর্থ|ব্যাখ্যা|সমাধান|Question|Q|Pick|Bangla Meaning|Meaning|Explanation|Exp|Solution)\s*:)(.*)$/i;
   const exRe=/^((?:উদাহরণ(?:\s*[০-৯\d]+)?|Example(?:\s*\d+)?|Ex(?:\s*\d+)?)\s*:)(.*)$/i;
   const noteRe=/^((?:নোট|Exceptional Rule|Note)\s*:)(.*)$/i;
   const blocks=[];let cur=null;
@@ -2271,7 +2273,7 @@ function runExportPptx(ex,fontSize,sortById){
   const pptx=new PptxGenJS();pptx.layout="LAYOUT_WIDE";pptx.title=exTitle;
   const canRichNotes=typeof JSZip!=="undefined"&&typeof pptx.write==="function",notesList=[];
   const xmlEsc=s=>String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&apos;");
-  const noteHeadRe=/^(\([A-Za-z]+\d+\s+-\s+[^)]+\)|(?:Answer|প্রশ্ন|অর্থ|ব্যাখ্যা|উদাহরণ(?:\s*[০-৯\d]+)?|নোট|Question|Q|Bangla Meaning|Meaning|Explanation|Exp|Example(?:\s*\d+)?|Ex(?:\s*\d+)?|Exceptional Rule|Note)\s*:)(.*)$/i;
+  const noteHeadRe=/^(\([A-Za-z]+\d+\s+-\s+[^)]+\)|(?:Answer|প্রশ্ন|পিক|অর্থ|ব্যাখ্যা|সমাধান|উদাহরণ(?:\s*[০-৯\d]+)?|নোট|Question|Q|Pick|Bangla Meaning|Meaning|Explanation|Exp|Solution|Example(?:\s*\d+)?|Ex(?:\s*\d+)?|Exceptional Rule|Note)\s*:)(.*)$/i;
   const noteToXml=txt=>String(txt||"").replace(/\r\n?/g,"\n").split("\n").map(ln=>{
     if(!ln)return '<a:p><a:endParaRPr dirty="0"/></a:p>';
     const m=noteHeadRe.exec(ln);
@@ -6664,7 +6666,8 @@ app.addEventListener("change",e=>{
   if(t.dataset.cfg){
     c[t.dataset.cfg]=t.type==="checkbox"?t.checked:t.value;
     savePrefs(false);
-    if(t.dataset.cfg==="n"||t.dataset.cfg==="mcq"){refreshHomeLiveUI();return;}
+    if(t.dataset.cfg==="n"){refreshHomeLiveUI();return;}
+    if(t.dataset.cfg==="mcq"){const y=app.scrollTop;render();app.scrollTop=y;return;}
     if(t.dataset.cfg==="favN"){refreshFavLiveUI();return;}
     if(t.dataset.cfg==="wrongN"){refreshWrongLiveUI();return;}
     if(["homeRevId","favRevId","pool","favPool","wrongPool","diff"].includes(t.dataset.cfg)){
