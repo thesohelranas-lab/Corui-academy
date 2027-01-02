@@ -175,6 +175,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);flex:none
 .off-badge{display:inline-block;font-size:12px;color:var(--muted);background:var(--bg);padding:2px 8px;border-radius:999px;vertical-align:middle;border:1px solid var(--line)}
 .warn-badge{display:inline-block;font-size:12px;font-weight:700;color:var(--warn);background:var(--warnbg);padding:2px 9px;border-radius:999px;vertical-align:middle}
 .frz-badge{display:inline-block;font-size:12px;font-weight:700;color:#0284c7;background:rgba(2,132,199,.12);border:1px solid #0284c7;border-radius:999px;padding:1px 8px}
+.frz-badge.picked{background:#0284c7;color:#fff;border-color:#0284c7}
 .dot-ind{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--warn);margin-left:5px;vertical-align:middle}
 .mt-gate{background:var(--warnbg);border:2px solid var(--warn);border-radius:12px;padding:14px;margin-bottom:12px;box-shadow:0 6px 18px rgba(0,0,0,.12)}
 .mt-locked{opacity:.4;pointer-events:none;user-select:none}
@@ -249,6 +250,7 @@ nav:empty{display:none}.boot-wrap{position:fixed;inset:0;z-index:50;background:v
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
 <script>
 /* ===== ১. কনফিগারেশন, গ্লোবাল স্টেট ও ইউটিলিটি ===== */
@@ -289,7 +291,7 @@ const freshTrash=()=>({items:[],loading:false,loaded:false,err:""});
 const freshUserAtt=()=>({uid:"",items:[],mtItems:[],mtLoaded:false,mtLoading:false,trashed:[],lastDoc:null,hasMore:false,loading:false,loaded:false,err:"",trashLoaded:false,trashLoading:false});
 const freshMtAtt=()=>({items:[],loading:false,loaded:false,err:""});
 const freshHist=()=>({items:[],trash:[],hasMore:false,loading:false,loaded:false,trashLoaded:false,trashLoading:false,err:"",batchCursor:null,legacyCursor:null,batchDone:false,legacyDone:false,mode:"active",folder:null,q:"",search:"",searchRes:null,deepScanning:false,hlIds:null,scrollToHl:false,expAll:false,exp:{},conflict:null,busy:false});
-const freshMTForm=()=>({custom:{},picked:{},exUsed:true,lockOpt:true,selTopics:{},customAuto:{},status:"active",filter:"new",pickInst:"",pickUnit:"",pickSess:"",pickDiff:"no_frozen",mode:"subject",order:"rand"});
+const freshMTForm=()=>({title:"",custom:{},picked:{},exUsed:true,lockOpt:true,selTopics:{},customAuto:{},status:"active",filter:"new",pickInst:"",pickInsts:[],pickUnit:"",pickUnits:[],pickSess:"",pickSessList:[],pickDiff:"no_frozen",pickStudent:"",mode:"subject",order:"rand",tot:""});
 const freshV=()=>({
   tab:"home",screen:null,cfg:Object.assign({},DEFAULT_CFG,{topics:{},subN:{},grpN:{},favSubN:{},favGrpN:{},wrongSubN:{},wrongGrpN:{},wrongChips:["3","5"]}),
   ex:null,exPaused:false,list:null,title:"",filter:"all",favDiffFilter:"fav",lsel:{},draft:{},rev:{},pickRev:{},
@@ -799,6 +801,7 @@ document.addEventListener("visibilitychange",()=>{
     const now=Date.now();
     const expired=!curLiveSince||(lastPingAt&&(now-lastPingAt)>=UNLIVE_MS);
     pingPresence(true,expired);
+    if(V.tab==="home"&&!V.screen&&!V.edit&&!V.homeSubj&&typeof refreshHomeMTBanner==="function")refreshHomeMTBanner();
     if(V.tab==="users"&&ADMIN)scheduleUsersTick();
   }
 });
@@ -877,7 +880,7 @@ function watchUserDoc(){
         if(srv.lang&&srv.lang!==S.lang){S.lang=srv.lang;changed=true;}
         if(srv.theme&&srv.theme!==S.theme){S.theme=srv.theme;applyTheme();changed=true;}
         if((srv.stuNotifSeenAt||0)>(S.stuNotifSeenAt||0)){S.stuNotifSeenAt=srv.stuNotifSeenAt;changed=true;}
-        if(srv.cfg&&JSON.stringify(srv.cfg)!==JSON.stringify(S.cfg)){S.cfg=srv.cfg;applyCfgFromState();changed=true;}
+        if(srv.cfg&&!impSame(srv.cfg,S.cfg)){S.cfg=srv.cfg;applyCfgFromState();changed=true;}
       }
       S.lastScoreSync=Math.max(S.lastScoreSync||0,d.lastScoreSync||0);S._adminDeleted=d.adminDeleted||[];S._userDeleted=d.userDeleted||[];
       const srvApplied=d.applied||[];
@@ -969,7 +972,6 @@ function watchMyNotifications(){
     },()=>{});
   }
 }
-/* ===== PART 2 START ===== */
 /* ===== ৪. প্রোগ্রেস (Global + Revision Seasons + Wrong Buckets), ট্র্যাশ ও অ্যাটেম্পটস ===== */
 function computeResultStats(ex){
   const ids=(ex.ids||[]).filter(id=>!!BY[id]),exNeg=ex.neg!=null?ex.neg:NEG;let c=0,w=0;
@@ -1309,35 +1311,17 @@ function loadMoreAttempts(reset){
 function loadMTFolderAttempts(reset){
   if(!UID||!DB||V.mtAtt.loading||(!reset&&!V.mtAtt.hasMore&&V.mtAtt.loaded))return;
   V.mtAtt.loading=true;V.mtAtt.err="";
-  const target=10,items=reset?[]:(V.mtAtt.items||[]).slice(),seen={};items.forEach(x=>{seen[x.id]=1;});
-  let cursor=reset?null:V.mtAtt.lastDoc,added=0;
-  function stepMT(){
-    let qy=DB.collection("users").doc(UID).collection("attempts").where("mtId",">","").orderBy("finishedAt","desc");
-    if(cursor)qy=qy.startAfter(cursor);
-    return qy.limit(15).get().then(snap=>{
-      const docs=snap.docs;let more=docs.length===15,broke=false;
-      for(let i=0;i<docs.length;i++){
-        const d=docs[i].data();cursor=docs[i];
-        if(!d||d.mtTrashedAt)continue;
-        if(d.deletedAt){V.mtAttended[d.mtId]={trashed:true,ex:d};continue;}
-        V.mtAttended[d.mtId]=d;
-        if(!seen[d.id]){seen[d.id]=1;items.push(d);added++;}
-        if(added>=target){more=true;broke=true;break;}
-      }
-      if(!broke&&more&&added<target)return stepMT();
-      items.sort((a,b)=>(b.finishedAt||b.at||0)-(a.finishedAt||a.at||0));
-      V.mtAtt={items,lastDoc:cursor,hasMore:more,loading:false,loaded:true,err:""};
-      saveStateCache();render();
+  DB.collection("users").doc(UID).collection("attempts").where("mtId",">","").get().then(snap=>{
+    const fbItems=[];
+    snap.forEach(doc=>{
+      const d=doc.data();if(!d||d.mtTrashedAt)return;
+      if(d.deletedAt){V.mtAttended[d.mtId]={trashed:true,ex:d};return;}
+      V.mtAttended[d.mtId]=d;fbItems.push(d);
     });
-  }
-  stepMT().catch(()=>{
-    DB.collection("users").doc(UID).collection("attempts").where("mtId",">","").get().then(snap=>{
-      const fbItems=[];snap.forEach(doc=>{const d=doc.data();if(d&&!d.mtTrashedAt&&!d.deletedAt)fbItems.push(d);});
-      fbItems.sort((a,b)=>(b.finishedAt||b.at||0)-(a.finishedAt||a.at||0));
-      V.mtAtt={items:fbItems,lastDoc:null,hasMore:false,loading:false,loaded:true,err:""};
-      saveStateCache();render();
-    }).catch(e2=>{V.mtAtt.loading=false;V.mtAtt.loaded=true;V.mtAtt.err=e2.message;render();});
-  });
+    fbItems.sort((a,b)=>(b.finishedAt||b.at||0)-(a.finishedAt||a.at||0));
+    V.mtAtt={items:fbItems,lastDoc:null,hasMore:false,loading:false,loaded:true,err:""};
+    saveStateCache();render();
+  }).catch(e2=>{V.mtAtt.loading=false;V.mtAtt.loaded=true;V.mtAtt.err=e2.message;render();});
 }
 function loadTrashAttempts(){
   if(!UID||!DB||V.trash.loading)return;
@@ -1539,7 +1523,8 @@ function clearSessionState(){
   pendingTx=[];APPLIED=[];saveFailing=false;finishingCount=0;committingIds={};prefsDirty=false;runDirty=false;STATE_OK=false;recomputingMine=false;loadingQNow=false;draftsReady=false;
   QMETA={qUpd:0,scoreVer:0,totalCount:null,fullSyncAt:0,lastSeq:{}};CACHE_MAX_UPD=0;fullSyncTriedKey="";saveBar("");
   stopExamTimer();stopPresence();stopUsersTick();stopUsersWatch();stopReqsWatch();stopMTWatch();stopLiveSync();
-  MT_LIST=[];MT_TRASH=[];S=normalize(null);V=freshV();applyCfgFromState();applyTheme();
+  let keepTh="auto";try{keepTh=localStorage.getItem("corui_theme")||"auto";}catch(e){}
+  MT_LIST=[];MT_TRASH=[];S=normalize(null);S.theme=keepTh;V=freshV();applyCfgFromState();applyTheme();
 }
 function loadUserDoc(){
   if(!UID||!DB)return Promise.resolve();
@@ -1741,6 +1726,7 @@ function parseMcqFilter(str){
 function mcqMatch(f,x,anyPrefix){const id=String(x.id).toLowerCase();if(f.ids[id])return true;const m=id.match(/^(.*?)(\d+)$/);if(!m)return false;const n=+m[2];if(anyPrefix&&f.ids[String(n)])return true;return f.ranges.some(r=>((anyPrefix&&!r.p)||r.p===m[1])&&n>=r.lo&&n<=r.hi);}
 function reservedIds(){const r={};S.exams.forEach(x=>{if(x.status!=="done")(x.ids||[]).forEach(id=>{r[id]=1;});});return r;}
 function cfgArr(k,legacyK){const c=V.cfg||{};if(Array.isArray(c[k]))return c[k];return c[legacyK]?[c[legacyK]]:[];}
+function mtArr(k,legacyK){const f=V.mtForm||{};if(Array.isArray(f[k]))return f[k];return f[legacyK]?[f[legacyK]]:[];}
 function pruneHomeSrcFilters(){
   const selI=cfgArr("insts","inst").filter(x=>x!=="__none");
   if(!selI.length){V.cfg.units=[];V.cfg.unit="";V.cfg.sessList=[];V.cfg.sess="";return;}
@@ -1756,6 +1742,18 @@ function pruneHomeSrcFilters(){
     if((!curU.length||(curU.includes("__none")&&!py.unit)||curU.includes(py.unit))&&py.sess)validS[py.sess]=1;
   });
   V.cfg.sessList=cfgArr("sessList","sess").filter(s=>!!validS[s]);V.cfg.sess="";
+}
+function pruneMTSrcFilters(){
+  if(!V.admPickKey||!V.mtForm)return;
+  const f=V.mtForm,selI=mtArr("pickInsts","pickInst").filter(x=>x!=="__none");
+  if(!selI.length){f.pickUnits=[];f.pickUnit="";f.pickSessList=[];f.pickSess="";return;}
+  const base=(BY_TKEY[V.admPickKey]||[]).filter(x=>selI.includes(String(x.i||"").trim()));
+  const validU={},validS={};
+  base.forEach(x=>{const py=parseSrcQ(x);if(py.unit)validU[py.unit]=1;else if(x.y)validU["__none"]=1;});
+  const curU=mtArr("pickUnits","pickUnit").filter(u=>!!validU[u]);
+  f.pickUnits=curU;f.pickUnit="";
+  base.forEach(x=>{const py=parseSrcQ(x);if((!curU.length||(curU.includes("__none")&&!py.unit)||curU.includes(py.unit))&&py.sess)validS[py.sess]=1;});
+  f.pickSessList=mtArr("pickSessList","pickSess").filter(s=>!!validS[s]);f.pickSess="";
 }
 function diffMatch(x,dVal){
   if(!dVal||dVal==="all")return true;
@@ -2333,8 +2331,11 @@ function printExamPdf(ex,withAns){
   const html='<!DOCTYPE html><html lang="'+(isEn?"en":"bn")+'"><head><meta charset="utf-8"><title>'+esc(exTitle)+'</title><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Sans+Bengali:wght@400;600;700&display=swap" rel="stylesheet"><style>body{font-family:"Inter","Noto Sans Bengali",sans-serif;color:#111;margin:12mm 10mm;line-height:1.4;font-size:14px}.hdr{text-align:center;border-bottom:1.5px solid #222;padding-bottom:6px;margin-bottom:10px}.hdr h1{font-size:18px;margin:0 0 4px}.hdr .meta{color:#555;font-size:11.5px}.cols{column-count:2;column-gap:18px;column-rule:1px solid #ddd}.q-item{break-inside:avoid;page-break-inside:avoid;margin-bottom:10px;padding-bottom:4px}.q-txt{font-weight:400;margin-bottom:3px;overflow-wrap:break-word;word-break:normal}.q-txt .qn,.opt-cell b{font-weight:400}.q-txt u,.exp-box u{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1.2px}.exp-box mark{background:#fff066;padding:0 2px;border-radius:2px}.exp-id{margin-bottom:1px}sup{font-size:0.75em;line-height:0;position:relative;vertical-align:baseline;top:-0.45em}sub{font-size:0.75em;line-height:0;position:relative;vertical-align:baseline;bottom:-0.25em}.frac{display:inline-flex;flex-direction:column;vertical-align:middle;text-align:center;font-size:0.85em;line-height:1;margin:0 2px}.frac>span:first-child{border-bottom:1.2px solid #111;padding-bottom:1px}.frac>span:last-child{padding-top:1px}h2.part{font-size:15px;margin:14px 0 6px;border-bottom:1px solid #999;font-weight:600;break-after:avoid;page-break-after:avoid}.opts-grid{display:grid;gap:2px 10px;margin-left:4px}.opts-4{grid-template-columns:repeat(4,1fr)}.opts-2{grid-template-columns:1fr 1fr}.opts-1{grid-template-columns:1fr}.opt-cell{overflow-wrap:break-word;word-break:normal}.opt-cell b{margin-right:2px}.exp-box{font-size:12px;color:#333;background:#f3f5f9;padding:4px 8px;border-radius:4px;margin-top:4px;white-space:pre-wrap;line-height:1.45;overflow-wrap:break-word;word-break:normal}.exp-ex,.exp-note{margin:3px 0 1px;padding:3px 6px;border-radius:3px;white-space:pre-wrap}.exp-ex{border-left:2px solid #7c3aed;background:rgba(124,58,237,.06)}.exp-note{border-left:2px solid #0891b2;background:rgba(8,145,178,.06)}@media print{body{margin:8mm 8mm}.hdr{margin-bottom:8px}}</style></head><body><div class="hdr"><h1>'+esc(exTitle)+'</h1><div class="meta">'+metaTxt+'</div></div><div class="cols">'+rows+'</div></body></html>';
   const old=document.getElementById("pdf-frame");if(old)old.remove();
   const fr=document.createElement("iframe");fr.id="pdf-frame";fr.style.cssText="position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
+  let printed=false;
+  const doPrint=()=>{if(printed)return;printed=true;try{fr.contentWindow.focus();fr.contentWindow.print();}catch(e){const w=window.open("","_blank");if(w){w.document.write(html);w.document.close();w.print();}}};
+  fr.onload=()=>{setTimeout(doPrint,350);};
   document.body.appendChild(fr);const doc=fr.contentDocument||fr.contentWindow.document;doc.open();doc.write(html);doc.close();
-  fr.onload=()=>{setTimeout(()=>{try{fr.contentWindow.focus();fr.contentWindow.print();}catch(e){const w=window.open("","_blank");if(w){w.document.write(html);w.document.close();w.print();}}},350);};
+  setTimeout(doPrint,1500);
 }
 const SUP_M={'0':'⁰','1':'¹','2':'²','3':'³','4':'⁴','5':'⁵','6':'⁶','7':'⁷','8':'⁸','9':'⁹','০':'⁰','১':'¹','২':'²','৩':'³','৪':'⁴','৫':'⁵','৬':'⁶','৭':'⁷','৮':'⁸','৯':'⁹','+':'⁺','-':'⁻','n':'ⁿ','x':'ˣ','y':'ʸ'};
 const SUB_M={'0':'₀','1':'₁','2':'₂','3':'₃','4':'₄','5':'₅','6':'₆','7':'₇','8':'₈','9':'₉','০':'₀','১':'₁','২':'₂','৩':'₃','৪':'₄','৫':'₅','৬':'₆','৭':'₇','৮':'₈','৯':'₉','+':'₊','-':'₋'};
@@ -2676,6 +2677,18 @@ function srcPickerOptions(kind){
   if(kind==="inst"){
     let noCnt=0;Q.forEach(x=>{const xi=String(x.i||"").trim();if(xi)counts[xi]=(counts[xi]||0)+1;else noCnt++;});
     if(noCnt)counts["__none"]=noCnt;
+  }else if(kind==="mtinst"){
+    if(V.admPickKey){
+      let noCnt=0;(BY_TKEY[V.admPickKey]||[]).forEach(x=>{const xi=String(x.i||"").trim();if(xi)counts[xi]=(counts[xi]||0)+1;else noCnt++;});
+      if(noCnt)counts["__none"]=noCnt;
+    }
+  }else if(kind==="mtunit"||kind==="mtsess"){
+    const selI=mtArr("pickInsts","pickInst").filter(x=>x!=="__none");
+    if(V.admPickKey&&selI.length){
+      const qs=(BY_TKEY[V.admPickKey]||[]).filter(x=>selI.includes(String(x.i||"").trim())),opt=collectSrcOptions(qs,kind==="mtsess"?mtArr("pickUnits","pickUnit"):[]);
+      if(kind==="mtunit"){Object.assign(counts,opt.uMap);if(opt.hasUnitless)counts["__none"]=(counts["__none"]||0)+1;}
+      else Object.assign(counts,opt.sMap);
+    }
   }else{
     const selI=cfgArr("insts","inst").filter(x=>x!=="__none");
     if(selI.length){
@@ -2684,10 +2697,10 @@ function srcPickerOptions(kind){
       else Object.assign(counts,opt.sMap);
     }
   }
-  const lblOf=k=>k==="__none"?(kind==="inst"?"প্রতিষ্ঠান নেই":"ইউনিট নেই"):k;
+  const lblOf=k=>k==="__none"?((kind==="inst"||kind==="mtinst")?"প্রতিষ্ঠান নেই":"ইউনিট নেই"):k;
   const keys=Object.keys(counts).sort((a,b)=>{
     if(a==="__none")return -1;if(b==="__none")return 1;
-    if(kind==="sess")return b.localeCompare(a,undefined,{numeric:true,sensitivity:"base"});
+    if(kind==="sess"||kind==="mtsess")return b.localeCompare(a,undefined,{numeric:true,sensitivity:"base"});
     return COLL.compare(a,b);
   });
   return keys.map(k=>({val:k,lbl:lblOf(k),cnt:counts[k]}));
@@ -2705,7 +2718,7 @@ function renderSrcModalList(){
 }
 function srcPickerModalHtml(){
   const sp=V.srcPicker;if(!sp)return "";
-  const title=sp.kind==="inst"?"প্রতিষ্ঠান / সোর্স বাছুন":(sp.kind==="unit"?"ইউনিট / পদ বাছুন":"সাল / ব্যাচ বাছুন");
+  const title=(sp.kind==="inst"||sp.kind==="mtinst")?"প্রতিষ্ঠান / সোর্স বাছুন":((sp.kind==="unit"||sp.kind==="mtunit")?"ইউনিট / পদ বাছুন":"সাল / ব্যাচ বাছুন");
   return '<div class="modal-bg" id="src-modal-bg"><div class="src-modal-card" role="dialog" aria-modal="true">'+
     '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px"><b style="font-size:16px">'+title+'</b><button type="button" class="btn alt sm" data-act="src-modal-clr" style="color:var(--bad);padding:4px 9px">সব মুছুন</button></div>'+
     '<input type="text" id="src-modal-q" placeholder="লিখে খুঁজুন…" value="'+esc(sp.q||"")+'" autocomplete="off" style="margin:0">'+
@@ -2751,8 +2764,11 @@ function refreshHomeLiveUI(){
   });
   document.querySelectorAll("[data-grpn]").forEach(inp=>{
     const gk=inp.dataset.grpn,[gs,gg]=gk.split("||"),mCnt=grpMatchMap[gk]||0,gObj=(T[gs]&&T[gs][gg])||{};
+    const gTot=Object.keys(gObj).reduce((a,t)=>a+gObj[t].length,0);
     const anyG=Object.keys(gObj).some(t=>!!c.topics[tKey(gs,gg,t)]);
     inp.max=mCnt;inp.dataset.max=mCnt;inp.disabled=!anyG;
+    const gmEl=document.querySelector('[data-homegrpmatch="'+CSS.escape(gk)+'"]');
+    if(gmEl)gmEl.textContent=tr("মোট "+bn(gTot)+"টি · মিলেছে "+bn(mCnt)+"টি");
     const gv2=(c.grpN&&c.grpN[gk]!==undefined)?String(c.grpN[gk]):"";
     const wEl=document.querySelector('[data-grpwarn="'+CSS.escape(gk)+'"]');
     if(wEl){const ov=anyG&&gv2!==""&&(+gv2>mCnt);wEl.style.display=ov?"inline":"none";if(ov)wEl.textContent=tr("সর্বোচ্চ "+bn(mCnt)+"টি");}
@@ -2877,8 +2893,11 @@ function refreshFavLiveUI(){
   if(clrBtn){clrBtn.style.display=totSel?"inline-flex":"none";clrBtn.textContent=tr("↺ সব টপিক আনচেক ("+bn(totSel)+")");}
   document.querySelectorAll("[data-favgrpn]").forEach(inp=>{
     const gk=inp.dataset.favgrpn,[gs,gg]=gk.split("||"),mCnt=grpM[gk]||0,gObj=(T[gs]&&T[gs][gg])||{};
+    const gTot=Object.keys(gObj).reduce((a,t)=>a+gObj[t].length,0);
     const anyG=Object.keys(gObj).some(t=>lsOn("fav",tKey(gs,gg,t)));
     inp.max=mCnt;inp.dataset.max=mCnt;inp.disabled=!anyG;
+    const gmEl=document.querySelector('[data-favgrpmatch="'+CSS.escape(gk)+'"]');
+    if(gmEl)gmEl.textContent=tr("মোট "+bn(gTot)+"টি · মিলেছে "+bn(mCnt)+"টি");
     const gv2=(c.favGrpN&&c.favGrpN[gk]!==undefined)?String(c.favGrpN[gk]):"";
     const wEl=document.querySelector('[data-favgrpwarn="'+CSS.escape(gk)+'"]');
     if(wEl){const ov=anyG&&gv2!==""&&(+gv2>mCnt);wEl.style.display=ov?"inline":"none";if(ov)wEl.textContent=tr("সর্বোচ্চ "+bn(mCnt)+"টি");}
@@ -2904,8 +2923,11 @@ function refreshWrongLiveUI(){
   if(clrBtn){clrBtn.style.display=totSel?"inline-flex":"none";clrBtn.textContent=tr("↺ সব টপিক আনচেক ("+bn(totSel)+")");}
   document.querySelectorAll("[data-wronggrpn]").forEach(inp=>{
     const gk=inp.dataset.wronggrpn,[gs,gg]=gk.split("||"),mCnt=grpM[gk]||0,gObj=(T[gs]&&T[gs][gg])||{};
+    const gTot=Object.keys(gObj).reduce((a,t)=>a+gObj[t].length,0);
     const anyG=Object.keys(gObj).some(t=>lsOn("wrong",tKey(gs,gg,t)));
     inp.max=mCnt;inp.dataset.max=mCnt;inp.disabled=!anyG;
+    const gmEl=document.querySelector('[data-wronggrpmatch="'+CSS.escape(gk)+'"]');
+    if(gmEl)gmEl.textContent=tr("মোট "+bn(gTot)+"টি · মিলেছে "+bn(mCnt)+"টি");
     const gv2=(c.wrongGrpN&&c.wrongGrpN[gk]!==undefined)?String(c.wrongGrpN[gk]):"";
     const wEl=document.querySelector('[data-wronggrpwarn="'+CSS.escape(gk)+'"]');
     if(wEl){const ov=anyG&&gv2!==""&&(+gv2>mCnt);wEl.style.display=ov?"inline":"none";if(ov)wEl.textContent=tr("সর্বোচ্চ "+bn(mCnt)+"টি");}
@@ -3513,11 +3535,8 @@ function pendingUsersReqsView(){
   }).join("");
 }
 function splitPendingReqs(docs){
-  const edits=[],freezes=[];
-  docs.forEach(r=>{if(r.kind==="freeze")freezes.push(r);else edits.push(r);});
-  edits.sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
-  freezes.sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
-  V.editReqs=edits;V.freezeReqs=freezes;V.pendingCnt=edits.length;V.freezeCnt=freezes.length;
+  const edits=docs.slice().sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+  V.editReqs=edits;V.freezeReqs=[];V.pendingCnt=edits.length;V.freezeCnt=0;
 }
 function watchPendingReqs(){
   if(reqUnsub||!ADMIN||!DB)return;
@@ -3572,14 +3591,18 @@ function reqStale(r){
   return (o.a!=null&&o.a!==c.a)||nz(o.i)!==nz(c.i)||nz(o.u)!==nz(c.u)||nz(o.y)!==nz(c.y)||qDiff(o)!==qDiff(c)||explOf(o)!==explOf(c);
 }
 function reqInfo(r){
-  if(r.kind==="freeze"){const live=!!BY[r.qid];return {ch:[],keys:["freeze"],crit:false,live,stale:false,simple:false};}
+  if(r.kind==="freeze"){const live=!!BY[r.qid];return {ch:[],keys:["freeze","diff"],crit:false,live,stale:false,simple:live};}
   const ch=reqFields(r).filter(x=>x.changed),keys=ch.map(x=>x.k),hist=reqIsHist(r),live=!!BY[r.qid],stale=hist?false:(live?reqStale(r):true);
   return {ch,keys,crit:keys.includes("a"),live,stale,simple:!hist&&live&&!stale&&keys.length>0&&keys.every(k=>k==="diff"||k==="src")};
 }
-const reqMatch=(i,f)=>f==="ans"?i.crit:(f==="diff"?i.keys.length>0&&i.keys.every(k=>k==="diff"):true);
+const reqMatch=(i,f)=>f==="ans"?i.crit:(f==="diff"?i.keys.length>0&&i.keys.every(k=>k==="diff"||k==="freeze"):true);
 const reqRows=()=>(V.editReqs||[]).map(r=>({r,i:reqInfo(r)}));
 function reqBadges(info,r){
-  if(r&&r.kind==="freeze")return '<span class="frz-badge">'+(r.action==="unfreeze"?'🔓 আনফ্রিজ':'❄️ ফ্রিজ')+'</span>';
+  if(r&&r.kind==="freeze"){
+    const curObj=reqBefore(r),fromD=qDiff(curObj);
+    const toD=(r.action==="unfreeze")?((r.proposed&&r.proposed.diff&&r.proposed.diff!=="frozen")?r.proposed.diff:"easy"):"frozen";
+    return '<span class="frz-badge" data-notr>'+esc(diffEn(fromD))+' → '+esc(diffEn(toD))+'</span>';
+  }
   if(!info.keys.length)return '<span class="chg-badge">কোনো বদল নেই (শুধু মন্তব্য)</span>';
   const out=[],opts=[];let optIdx=-1;
   info.ch.forEach(x=>{
@@ -3599,7 +3622,13 @@ function reqCard(r,info,histMode){
   if(!histMode){if(!info.live)h+='<div class="df-danger">⚠ মূল প্রশ্নটি ডেটাবেসে আর নেই</div>';else if(info.stale)h+='<div class="df-stale">⚠ request-এর পর এই প্রশ্ন বদলেছে</div>';}
   if(r.note)h+='<div class="meta" style="margin:4px 0"><b>মন্তব্য:</b> <span data-notr>'+esc(r.note)+'</span></div>';
   h+='<div class="btn-row">';
-  if(r.kind!=="freeze")h+='<button class="btn sm" data-act="req-open" data-rid="'+rid+'">'+(histMode?'বিস্তারিত':'রিভিউ')+'</button>';
+  if(r.kind==="freeze"&&!histMode){
+    const isUnf=r.action==="unfreeze",tgtD=(isUnf&&r.proposed&&r.proposed.diff&&r.proposed.diff!=="frozen")?r.proposed.diff:"easy";
+    if(info.live)h+='<button type="button" class="btn sm" data-act="req-frz-app" data-rid="'+rid+'">✓ অনুমোদন ('+(isUnf?diffLbl(tgtD):'ফ্রিজ')+')</button>';
+    h+='<button type="button" class="btn alt sm" data-act="req-frz-rej" data-rid="'+rid+'" style="color:var(--bad)">✕ বাতিল</button>';
+  }else if(r.kind!=="freeze"){
+    h+='<button class="btn sm" data-act="req-open" data-rid="'+rid+'">'+(histMode?'বিস্তারিত':'রিভিউ')+'</button>';
+  }
   if(!histMode&&info.simple)h+='<input type="checkbox" data-reqsel="'+rid+'"'+(V.reqSel[r.rid]?' checked':'')+' aria-label="একসাথে অনুমোদনের জন্য বাছুন">';
   h+='</div></div>';
   return h;
@@ -3608,23 +3637,8 @@ function mtRestoreReqsView(){
   const list=V.mtRestReqs||[];if(!list.length)return '<div class="panel meta">মডেল টেস্ট ফিরিয়ে আনার কোনো অনুরোধ নেই।</div>';
   return list.map(r=>'<div class="card"><div class="tags"><span>🏆 মডেল টেস্ট রিস্টোর</span><span data-notr>'+esc(r.email||r.uid||"")+'</span><span>'+fmt(r.createdAt)+'</span></div><b data-notr>'+esc(r.title||"মডেল টেস্ট")+'</b><div class="meta" style="margin:4px 0">ট্র্যাশে গিয়েছিল: '+fmt(r.deletedAt||r.createdAt)+'</div><div class="btn-row"><button class="btn sm" data-act="mt-rest-app" data-rid="'+esc(r.rid)+'">✓ অনুমোদন ও ফিরিয়ে আনুন</button><button type="button" class="btn alt sm" data-act="mt-rest-rej" data-rid="'+esc(r.rid)+'" style="color:var(--bad)">✕ বাতিল</button></div></div>').join("");
 }
-function freezeReqsView(){
-  const list=V.freezeReqs||[];if(!list.length)return '<div class="panel meta">কোনো ফ্রিজ বা আনফ্রিজ অনুরোধ নেই।</div>';
-  const L=optL();
-  let h='<div class="panel" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><b>মোট '+bn(list.length)+'টি অনুরোধ</b><button type="button" class="btn sm" data-act="req-frz-all"'+(V.reqBusy?' disabled':'')+'>✓ সব অনুমোদন করুন</button></div>';
-  list.forEach(r=>{
-    const q=BY[r.qid]||r.original||{},live=!!BY[r.qid],isUnf=r.action==="unfreeze",showExp=!!(V.rev&&V.rev["frz_"+r.rid]),opts=q.o||[];
-    const tgtDiff=(isUnf&&r.proposed&&r.proposed.diff&&r.proposed.diff!=="frozen")?r.proposed.diff:"easy";
-    h+='<div class="card"><div class="tags"><span class="frz-badge">'+(isUnf?('🔓 আনফ্রিজ → '+diffLbl(tgtDiff)):'❄️ ফ্রিজ অনুরোধ')+'</span><span data-notr>ID: '+esc(r.qid||"")+'</span><span data-notr>'+esc(r.topic||q.t||"")+'</span><span data-notr>'+esc(r.email||r.uid||"")+'</span><span>'+fmt(r.createdAt)+'</span>'+srcTag(q)+diffBadgeHtml(qDiff(q))+'</div>';
-    if(!live)h+='<div class="df-danger">⚠ মূল প্রশ্নটি ডেটাবেসে আর নেই</div>';
-    h+='<p class="q" style="font-size:16px;margin:4px 0 6px">'+qHtml(q.q||"")+'</p><div class="opts-grid '+optClass(opts)+'">';
-    opts.forEach((o,k)=>{const ok=k===q.a;h+='<div class="'+(ok?'opt ok':'opt')+'" style="min-height:36px;padding:4px 8px"><b>'+L[k]+'</b><span>'+qHtml(o)+'</span><i>'+(ok?'✔️':'')+'</i></div>';});
-    h+='</div>'+(showExp?expl(q):'')+'<div class="btn-row"><button type="button" class="btn alt sm" data-act="req-frz-exp" data-rid="'+esc(r.rid)+'">'+(showExp?'ব্যাখ্যা লুকান ▲':'ব্যাখ্যা দেখুন ▼')+'</button>'+(live?'<button type="button" class="btn sm" data-act="req-frz-app" data-rid="'+esc(r.rid)+'"'+(V.reqBusy?' disabled':'')+'>✓ অনুমোদন ('+(isUnf?diffLbl(tgtDiff):'ফ্রিজ')+')</button>':'')+'<button type="button" class="btn alt sm" data-act="req-frz-rej" data-rid="'+esc(r.rid)+'" style="color:var(--bad)"'+(V.reqBusy?' disabled':'')+'>✕ বাতিল</button></div></div>';
-  });
-  return h;
-}
 function approveFreezeReq(rid){
-  const r=(V.freezeReqs||[]).find(x=>x.rid===rid);if(!r)return;
+  const r=(V.editReqs||[]).find(x=>x.rid===rid);if(!r)return;
   const qItem=BY[r.qid];if(!qItem){alert("মূল প্রশ্নটি ডেটাবেসে পাওয়া যায়নি।");return;}
   const newFrz=(r.action!=="unfreeze"),tgtDiff=newFrz?"frozen":((r.proposed&&r.proposed.diff&&r.proposed.diff!=="frozen")?r.proposed.diff:"easy");
   const now=nextUpd(),before=snapOf(qItem.id);
@@ -3636,17 +3650,17 @@ function approveFreezeReq(rid){
     syncQuestionCache();bumpQMeta(now,false);
     return DB.collection("editRequests").doc(rid).update({status:"approved",reviewedAt:Date.now(),final:after});
   }).then(()=>{
-    V.freezeReqs=(V.freezeReqs||[]).filter(x=>x.rid!==rid);V.freezeCnt=V.freezeReqs.length;render();
+    V.editReqs=(V.editReqs||[]).filter(x=>x.rid!==rid);V.pendingCnt=V.editReqs.length;V.freezeReqs=[];V.freezeCnt=0;delete V.reqSel[rid];render();
   }).catch(err=>alert("সমস্যা: "+err.message));
 }
 function rejectFreezeReq(rid){
   if(!confirm("এই ফ্রিজ/আনফ্রিজ অনুরোধটি বাতিল করবেন?"))return;
   DB.collection("editRequests").doc(rid).update({status:"rejected",reviewedAt:Date.now()}).then(()=>{
-    V.freezeReqs=(V.freezeReqs||[]).filter(x=>x.rid!==rid);V.freezeCnt=V.freezeReqs.length;render();
+    V.editReqs=(V.editReqs||[]).filter(x=>x.rid!==rid);V.pendingCnt=V.editReqs.length;V.freezeReqs=[];V.freezeCnt=0;delete V.reqSel[rid];render();
   }).catch(err=>alert("সমস্যা: "+err.message));
 }
 function approveAllFreezeReqs(){
-  const list=(V.freezeReqs||[]).filter(r=>!!BY[r.qid]);if(!list.length||V.reqBusy)return;
+  const list=(V.editReqs||[]).filter(r=>r.kind==="freeze"&&!!BY[r.qid]);if(!list.length||V.reqBusy)return;
   if(!confirm(bn(list.length)+"টি ফ্রিজ/আনফ্রিজ অনুরোধ একসাথে অনুমোদন করবেন?"))return;
   V.reqBusy=true;render();let ok=0;
   list.reduce((p,r)=>p.then(()=>{
@@ -3662,15 +3676,14 @@ function approveAllFreezeReqs(){
     }).then(()=>{ok++;});
   }).catch(()=>{}),Promise.resolve()).then(()=>{
     V.reqBusy=false;syncQuestionCache();bumpQMeta(nextUpd(),false);
-    V.freezeReqs=(V.freezeReqs||[]).filter(r=>!list.some(l=>l.rid===r.rid));V.freezeCnt=V.freezeReqs.length;
+    V.editReqs=(V.editReqs||[]).filter(r=>!list.some(l=>l.rid===r.rid));V.pendingCnt=V.editReqs.length;V.freezeReqs=[];V.freezeCnt=0;
     alert("অনুমোদিত হয়েছে: "+bn(ok)+"টি");render();
   });
 }
 function admReqsView(){
   if(V.reqRev)return reqReviewView();
   const tab=V.reqTab||"pending";
-  let h=backBtn("reqs-back")+'<h1>অনুরোধ ও রিস্টোর</h1>'+chipsHtml([["pending","প্রশ্ন সংশোধন ("+bn((V.editReqs||[]).length)+")"],["freeze","❄️ ফ্রিজ অনুরোধ ("+bn((V.freezeReqs||[]).length)+")"],["users","নতুন অ্যাকাউন্ট ("+bn((V.pendingUsers||[]).length)+")"],["mtrestore","মডেল টেস্ট রিস্টোর ("+bn((V.mtRestReqs||[]).length)+")"],["history","ইতিহাস"]],"req-tab","rtab",tab);
-  if(tab==="freeze")return h+freezeReqsView();
+  let h=backBtn("reqs-back")+'<h1>অনুরোধ ও রিস্টোর</h1>'+chipsHtml([["pending","প্রশ্ন সংশোধন ("+bn((V.editReqs||[]).length)+")"],["users","নতুন অ্যাকাউন্ট ("+bn((V.pendingUsers||[]).length)+")"],["mtrestore","মডেল টেস্ট রিস্টোর ("+bn((V.mtRestReqs||[]).length)+")"],["history","ইতিহাস"]],"req-tab","rtab",tab);
   if(tab==="users")return h+pendingUsersReqsView();
   if(tab==="mtrestore")return h+mtRestoreReqsView();
   if(tab==="history")return h+reqHistView();
@@ -4246,7 +4259,7 @@ function admSave(){
 function admDelete(id){
   if(!confirm("এই প্রশ্নটি মুছে ফেলবেন?"))return;
   const now=nextUpd(),before=snapOf(id),after={deleted:true,id,upd:now};
-  DB.collection("questions").doc(id).set(after).then(()=>{RAW[id]=after;logChanges([{id,before,after}],"প্রশ্ন মুছে ফেলা");setQuestions(Q.filter(x=>x.id!==id));syncQuestionCache();bumpQMeta(now,true);stepBack();}).catch(err=>alert("মোছা যায়নি: "+err.message));
+  DB.collection("questions").doc(id).set(after).then(()=>{RAW[id]=after;logChanges([{id,before,after}],"প্রশ্ন মুছে ফেলা");setQuestions(Q.filter(x=>x.id!==id));syncQuestionCache();bumpQMeta(now,true);if(V.edit===id)stepBack();else render();}).catch(err=>alert("মোছা যায়নি: "+err.message));
 }
 function topicBulkVerify(s,t,g){
   const tk=tKey(s,g,t),list=(BY_TKEY[tk]||[]).filter(x=>x.v);
@@ -4416,14 +4429,6 @@ function showSugg(kind,filter){
   else if(kind==="ay"){
     const ai=gv("a_i"),au=gv("a_u");
     Q.forEach(x=>{if(!ai||x.i===ai){const p=parseSrcQ(x);if(!au||p.unit===au||(x.u&&x.u===au)){const yVal=x.u?(x.y||""):(p.sess||x.y||"");if(yVal)counts[yVal]=(counts[yVal]||0)+1;}}});
-  }
-  else if(kind==="mtinst"){
-    if(V.admPickKey)(BY_TKEY[V.admPickKey]||[]).forEach(x=>{if(x.i)counts[x.i]=(counts[x.i]||0)+1;else counts["উৎস নেই"]=(counts["উৎস নেই"]||0)+1;});
-  }
-  else if((kind==="mtunit"||kind==="mtsess")&&V.admPickKey&&V.mtForm.pickInst&&V.mtForm.pickInst!=="__none"){
-    const pi=V.mtForm.pickInst,qs=(BY_TKEY[V.admPickKey]||[]).filter(x=>x.i===pi),opt=collectSrcOptions(qs,kind==="mtsess"&&V.mtForm.pickUnit?[V.mtForm.pickUnit]:[]);
-    if(kind==="mtunit"){Object.assign(counts,opt.uMap);if(opt.hasUnitless)counts["ইউনিট নেই"]=(counts["ইউনিট নেই"]||0)+1;}
-    else Object.assign(counts,opt.sMap);
   }
   const q=(filter||"").trim().toLowerCase(),items=Object.keys(counts).sort((a,b)=>(a==="প্রতিষ্ঠান নেই"||a==="ইউনিট নেই"||a==="উৎস নেই"?-1:(b==="প্রতিষ্ঠান নেই"||b==="ইউনিট নেই"||b==="উৎস নেই"?1:a.localeCompare(b)))).filter(k=>!q||k.toLowerCase().includes(q));
   if(!items.length){box.classList.remove("open");box.innerHTML="";return;}
@@ -4770,7 +4775,6 @@ function adminView(){
   if(V.admHist)return histView();if(V.admPickKey)return admMTPickView();if(V.admMTCreate)return admMTFormView();if(V.admMTView)return admMTDetailView();
   if(V.admMT)return admMTView();if(V.admReqs)return admReqsView();return topicTree();
 }
-
 /* ===== ১৩. অ্যাডমিন: লাইভ মডেল টেস্ট, আইসোলেটেড অটো-সেভ, ট্র্যাশ ও মেরিট লিস্ট ===== */
 const mtWorkKey=mtId=>mtId?("edit_"+mtId):"new";
 const mtWorkLocKey=(u,k)=>"corui_mt_work_"+u+"_"+k;
@@ -4804,7 +4808,9 @@ function mtWorkSnapFromForm(){
     key,editMtId:f.editMtId||null,updatedAt:Date.now(),
     title:f.title||"",startAt:f.startAt||"",endAt:f.endAt||"",durMin:f.durMin||"",
     neg:f.neg!=null?f.neg:NEG,status:f.status||"active",mode:f.mode||"subject",order:f.order||"rand",
-    lockOpt:!!f.lockOpt,exUsed:f.exUsed!==false,tot:f.tot||50,
+    lockOpt:!!f.lockOpt,exUsed:f.exUsed!==false,tot:(f.tot!=null?f.tot:""),
+    filter:f.filter||"new",pickDiff:(f.pickDiff!==undefined?f.pickDiff:"no_frozen"),pickStudent:f.pickStudent||"",
+    pickInsts:mtArr("pickInsts","pickInst").slice(),pickUnits:mtArr("pickUnits","pickUnit").slice(),pickSessList:mtArr("pickSessList","pickSess").slice(),
     selTopics:Object.assign({},f.selTopics||{}),picked:Object.assign({},f.picked||{}),
     custom:Object.assign({},f.custom||{}),customAuto:Object.assign({},f.customAuto||{}),
     subjOrder:(f.subjOrder||[]).slice()
@@ -4890,12 +4896,17 @@ function openMTCreateWithGate(key){
 function applyMTWorkDraftToForm(d){
   if(!d)return;
   const cleanPicked={};
-  Object.keys(d.picked||{}).forEach(id=>{if(d.picked[id]&&BY[id]&&!isQFrozen(BY[id]))cleanPicked[id]=true;});
+  Object.keys(d.picked||{}).forEach(id=>{if(d.picked[id]&&BY[id])cleanPicked[id]=true;});
   V.mtForm=Object.assign(freshMTForm(),{
     editMtId:d.editMtId||null,title:d.title||"",startAt:d.startAt||"",endAt:d.endAt||"",
     durMin:d.durMin||"",neg:d.neg!=null?d.neg:NEG,status:d.status||"active",
     mode:d.mode||"subject",order:d.order||"rand",lockOpt:!!d.lockOpt,exUsed:d.exUsed!==false,
-    tot:d.tot||50,selTopics:Object.assign({},d.selTopics||{}),picked:cleanPicked,
+    tot:(d.tot!=null?d.tot:""),
+    filter:d.filter||"new",pickDiff:(d.pickDiff!==undefined?d.pickDiff:"no_frozen"),pickStudent:d.pickStudent||"",
+    pickInsts:Array.isArray(d.pickInsts)?d.pickInsts.slice():(d.pickInst?[d.pickInst]:[]),
+    pickUnits:Array.isArray(d.pickUnits)?d.pickUnits.slice():(d.pickUnit?[d.pickUnit]:[]),
+    pickSessList:Array.isArray(d.pickSessList)?d.pickSessList.slice():(d.pickSess?[d.pickSess]:[]),
+    selTopics:Object.assign({},d.selTopics||{}),picked:cleanPicked,
     custom:Object.assign({},d.custom||{}),customAuto:Object.assign({},d.customAuto||{}),
     subjOrder:(d.subjOrder||[]).slice()
   });
@@ -4904,8 +4915,8 @@ function applyMTWorkDraftToForm(d){
 
 const isLockedByOtherMT=(q,editMtId)=>!!(q.usedMT&&q.usedMT.some(id=>id!==editMtId));
 const isMTExcluded=(q,exUsed,editMtId,pickedMap)=>{
-  if(isQFrozen(q))return true;
   if(pickedMap&&pickedMap[q.id])return false;
+  if(isQFrozen(q))return true;
   return !!(exUsed&&isLockedByOtherMT(q,editMtId));
 };
 function mtSortSubjects(list,pref){pref=pref||[];const seen=[];list.forEach(s=>{if(!seen.includes(s))seen.push(s);});return seen.map((s,i)=>({s,r:pref.includes(s)?pref.indexOf(s):1000+subjRank(s),i})).sort((a,b)=>(a.r-b.r)||(a.i-b.i)).map(x=>x.s);}
@@ -4964,18 +4975,24 @@ function admMTDetailView(){
   return h;
 }
 function admMTPickFiltered(){
-  const qTxt=(V.admPickQ||"").trim().toLowerCase(),mf=V.mtForm.filter||"new",pi=V.mtForm.pickInst||"",pu=V.mtForm.pickUnit||"",ps=V.mtForm.pickSess||"",pd=(V.mtForm.pickDiff!==undefined?V.mtForm.pickDiff:"no_frozen"),idF=parseMcqFilter(V.admPickId||"");
+  const qTxt=(V.admPickQ||"").trim().toLowerCase(),mf=V.mtForm.filter||"new";
+  const selI=mtArr("pickInsts","pickInst"),selU=mtArr("pickUnits","pickUnit"),selS=mtArr("pickSessList","pickSess");
+  const pd=(V.mtForm.pickDiff!==undefined?V.mtForm.pickDiff:"no_frozen"),idF=parseMcqFilter(V.admPickId||"");
   const snapMap=V.pickTopSnap||(V.mtForm&&V.mtForm.picked)||{},base=BY_TKEY[V.admPickKey]||[];
   const list=base.filter(x=>{
     const used=isLockedByOtherMT(x,V.mtForm.editMtId);
     if(mf==="new"&&used)return false;
     if(mf==="used"&&!used)return false;
     if(!diffMatch(x,pd))return false;
-    if(pi==="__none"){if(x.i)return false;}else if(pi&&x.i!==pi)return false;
-    if(pi&&pi!=="__none"){
-      const py=parseSrcQ(x);
-      if(pu){if((pu==="__none"&&py.unit)||(pu!=="__none"&&py.unit!==pu))return false;}
-      if(ps&&py.sess!==ps)return false;
+    if(selI.length){
+      const xi=String(x.i||"").trim();
+      if(!xi){if(!selI.includes("__none"))return false;}
+      else{
+        if(!selI.includes(xi))return false;
+        const py=parseSrcQ(x);
+        if(selU.length&&!((selU.includes("__none")&&!py.unit)||selU.includes(py.unit)))return false;
+        if(selS.length&&!selS.includes(py.sess))return false;
+      }
     }
     if(idF&&!mcqMatch(idF,x,true))return false;
     return !qTxt||x._srch.includes(qTxt);
@@ -4985,7 +5002,7 @@ function admMTPickFiltered(){
 function mtPickSumHtml(){
   if(!V.admPickKey)return "";
   const pk=splitTKey(V.admPickKey),allQ=BY_TKEY[V.admPickKey]||[];
-  const pickedQs=allQ.filter(x=>!isQFrozen(x)&&V.mtForm.picked&&V.mtForm.picked[x.id]);
+  const pickedQs=allQ.filter(x=>V.mtForm.picked&&V.mtForm.picked[x.id]);
   const dc=diffCountsOf(pickedQs);
   return '<div>📌 <b data-notr>'+esc(tlabel(pk.t))+(pk.g?' ('+esc(pk.g)+')':'')+'</b> · বাছাই: <b>'+bn(pickedQs.length)+' / '+bn(allQ.length)+'</b></div><div>📊 কঠিনতা: '+diffCountsHtml(dc)+'</div>';
 }
@@ -4993,7 +5010,7 @@ function refreshMTPickSum(){
   const el=document.getElementById("mt-pick-sum");
   if(el){el.innerHTML=mtPickSumHtml();trDom(el);}
   const cntEl=document.getElementById("mt-pick-cnt");
-  if(cntEl&&V.admPickKey)cntEl.textContent=bn((BY_TKEY[V.admPickKey]||[]).filter(x=>!isQFrozen(x)&&V.mtForm.picked&&V.mtForm.picked[x.id]).length);
+  if(cntEl&&V.admPickKey)cntEl.textContent=bn((BY_TKEY[V.admPickKey]||[]).filter(x=>V.mtForm.picked&&V.mtForm.picked[x.id]).length);
 }
 function admMTPickListHtml(){
   const L=optL(),list=admMTPickFiltered();let h='<p class="meta">'+bn(list.length)+'টি দেখাচ্ছে</p>';
@@ -5016,7 +5033,7 @@ function admMTPickListHtml(){
   }
   const allMTs=(MT_LIST||[]).concat(MT_TRASH||[]);
   list.forEach(q=>{
-    const checked=!isQFrozen(q)&&!!(V.mtForm.picked&&V.mtForm.picked[q.id]),hasAns=(typeof q.a==="number"&&q.a>=0&&q.a<q.o.length),showExp=!!(V.pickRev&&V.pickRev[q.id]);
+    const checked=!!(V.mtForm.picked&&V.mtForm.picked[q.id]),hasAns=(typeof q.a==="number"&&q.a>=0&&q.a<q.o.length),showExp=!!(V.pickRev&&V.pickRev[q.id]);
     const uList=q.usedMT||[];let mtUsageTag="";
     if(uList.length){
       const lastMtId=uList[uList.length-1],matchedMt=allMTs.find(m=>m.id===lastMtId),lastMtTitle=matchedMt?matchedMt.title:lastMtId.replace(/^mt_/,"MT "),shortTitle=lastMtTitle.length>20?lastMtTitle.slice(0,20)+"…":lastMtTitle;
@@ -5038,13 +5055,14 @@ function admMTPickListHtml(){
       }
     }
     const tags='<div class="tags"><span data-notr>ID: '+esc(q.id)+'</span>'+cardDiffControl(q,true)+srcTag(q)+mtUsageTag+stuUsageTag+(q.v?'<span>উত্তর যাচাই হয়নি</span>':'')+'</div>';
-    h+='<div class="card" style="display:flex;gap:10px;align-items:flex-start'+(checked?';border-color:var(--accent);background:rgba(47,91,234,.10)':'')+'"><input type="checkbox" data-act="mt-pick-tog" data-qid="'+q.id+'"'+(checked?' checked':'')+(isQFrozen(q)?' disabled':'')+' style="margin-top:4px"><div style="flex:1;min-width:0">'+tags+'<p class="q" style="font-size:16px;margin:0 0 6px">'+qHtml(q.q)+'</p><div class="meta m-0">'+q.o.map((o,k)=>'<div style="margin:2px 0;'+(hasAns&&k===q.a?'color:var(--ok);font-weight:700':'')+'">'+L[k]+') '+qHtml(o)+'</div>').join('')+'</div>'+(showExp?expl(q):'')+'<div class="btn-row"><button type="button" class="btn alt sm" data-act="pick-revq" data-qid="'+q.id+'" data-notr>'+expBtnLbl(q,showExp)+'</button><button type="button" class="btn alt sm" data-act="edit" data-qid="'+q.id+'">✎ এডিট</button></div></div></div>';
+    h+='<div class="card" style="display:flex;gap:10px;align-items:flex-start'+(checked?';border-color:var(--accent);background:rgba(47,91,234,.10)':'')+'"><input type="checkbox" data-act="mt-pick-tog" data-qid="'+q.id+'"'+(checked?' checked':'')+' style="margin-top:4px"><div style="flex:1;min-width:0">'+tags+'<p class="q" style="font-size:16px;margin:0 0 6px">'+qHtml(q.q)+'</p><div class="meta m-0">'+q.o.map((o,k)=>'<div style="margin:2px 0;'+(hasAns&&k===q.a?'color:var(--ok);font-weight:700':'')+'">'+L[k]+') '+qHtml(o)+'</div>').join('')+'</div>'+(showExp?expl(q):'')+'<div class="btn-row"><button type="button" class="btn alt sm" data-act="pick-revq" data-qid="'+q.id+'" data-notr>'+expBtnLbl(q,showExp)+'</button><button type="button" class="btn alt sm" data-act="edit" data-qid="'+q.id+'">✎ এডিট</button></div></div></div>';
   });
   return h;
 }
 function admMTPickView(){
-  const pk=splitTKey(V.admPickKey),t=pk.t,allQ=BY_TKEY[V.admPickKey]||[],hp=allQ.filter(x=>!isQFrozen(x)&&V.mtForm.picked&&V.mtForm.picked[x.id]).length;
-  const mf=V.mtForm.filter||"new",pi=V.mtForm.pickInst||"",pd=(V.mtForm.pickDiff!==undefined?V.mtForm.pickDiff:"no_frozen");
+  const pk=splitTKey(V.admPickKey),t=pk.t,allQ=BY_TKEY[V.admPickKey]||[],hp=allQ.filter(x=>V.mtForm.picked&&V.mtForm.picked[x.id]).length;
+  const mf=V.mtForm.filter||"new",pd=(V.mtForm.pickDiff!==undefined?V.mtForm.pickDiff:"no_frozen");
+  const selI=mtArr("pickInsts","pickInst"),selU=mtArr("pickUnits","pickUnit"),selS=mtArr("pickSessList","pickSess");
   const diffOpts='<option value="no_frozen"'+(pd==="no_frozen"?' selected':'')+'>ফ্রিজ বাদে সব (🟢🟡🔴)</option>'+
     '<option value="frozen"'+(pd==="frozen"?' selected':'')+'>❄️ শুধু ফ্রিজ করা (Freeze)</option>'+
     '<option value="easy"'+(pd==="easy"?' selected':'')+'>🟢 শুধু সহজ (Easy)</option>'+
@@ -5055,31 +5073,42 @@ function admMTPickView(){
   const curStuUid=V.mtForm.pickStudent||"";
   if(curStuUid&&(!V.pickStuAtt||V.pickStuAtt.uid!==curStuUid)&&!(V.pickStuAtt&&V.pickStuAtt.loading))loadPickStudentAllAttempts(curStuUid);
   const stuOpts='<option value="">-- ছাত্র ট্র্যাক: বন্ধ --</option>'+(V.usrList||[]).map(u=>'<option value="'+esc(u.uid)+'"'+(curStuUid===u.uid?' selected':'')+'>'+esc(userName(u))+'</option>').join('');
-  let mtExtraSrcUi="";
-  if(pi&&pi!=="__none"){
-    const opt=collectSrcOptions(allQ.filter(x=>x.i===pi),V.mtForm.pickUnit?[V.mtForm.pickUnit]:[]);
-    if(Object.keys(opt.uMap).length>0){
-      mtExtraSrcUi+='<div class="row" style="align-items:flex-start"><label style="margin-top:8px">ইউনিট / পদ</label><div class="sugg-wrap" style="flex:1"><input type="text" id="mt_pick_unit_inp" placeholder="সব ইউনিট (টাইপ বা ক্লিক করুন)" value="'+esc(V.mtForm.pickUnit==="__none"?"ইউনিট নেই":(V.mtForm.pickUnit||""))+'" autocomplete="off" style="margin:0"><div class="sugg-list" id="sugg-mtunit"></div></div>'+(V.mtForm.pickUnit?'<button type="button" class="btn alt sm clr-x" data-act="mt-clr-unit">✕</button>':'')+'</div>';
-    }
-    if(Object.keys(opt.sMap).length>0){
-      mtExtraSrcUi+='<div class="row" style="align-items:flex-start"><label style="margin-top:8px">সাল / ব্যাচ</label><div class="sugg-wrap" style="flex:1"><input type="text" id="mt_pick_sess_inp" placeholder="সব সাল/ব্যাচ (টাইপ বা ক্লিক করুন)" value="'+esc(V.mtForm.pickSess||"")+'" autocomplete="off" style="margin:0"><div class="sugg-list" id="sugg-mtsess"></div></div>'+(V.mtForm.pickSess?'<button type="button" class="btn alt sm clr-x" data-act="mt-clr-sess">✕</button>':'')+'</div>';
-    }
+  const chipsRow=(arr,act,lblMap)=>arr.length?'<div class="chips" style="margin:5px 0 0;gap:5px">'+arr.map(v=>'<button type="button" class="chip" aria-pressed="true" data-act="'+act+'" data-val="'+esc(v)+'" data-notr style="padding:2px 9px;font-size:12px">'+esc((lblMap&&lblMap[v])||v)+' ✕</button>').join("")+'</div>':'';
+  const namedI=selI.filter(x=>x!=="__none");
+  let hasU=false,hasS=false;
+  if(namedI.length>0){
+    const srcOpt=collectSrcOptions(allQ.filter(x=>namedI.includes(String(x.i||"").trim())),selU);
+    hasU=Object.keys(srcOpt.uMap).length>0||selU.length>0;
+    hasS=Object.keys(srcOpt.sMap).length>0||selS.length>0;
   }
-  const mtInstLabel=pi==="__none"?"উৎস নেই":(pi||"");
-  return backBtn("mt-pick-done","নির্বাচন শেষ")+'<h1>প্রশ্ন নির্বাচন: '+esc(tlabel(t))+(pk.g?' <small class="meta">('+esc(pk.g)+')</small>':'')+'</h1><p class="meta">এই টপিকে মোট প্রশ্ন: <b>'+bn(allQ.length)+'</b>টি · নির্বাচিত: <b id="mt-pick-cnt">'+bn(hp)+'</b>টি</p><div class="panel">'+
-    '<div class="row"><label>ছাত্র ট্র্যাক (STP)</label><select id="mt-pick-student">'+stuOpts+'</select></div>'+
-    '<div class="row"><label>দেখান</label><select id="mt-pick-filter"><option value="new"'+(mf==="new"?" selected":"")+'>শুধু নতুন (অন্য মডেল টেস্টে আসেনি)</option><option value="used"'+(mf==="used"?" selected":"")+'>শুধু ব্যবহৃত</option><option value="all"'+(mf==="all"?" selected":"")+'>সব</option></select></div>'+
-    '<div class="row" style="align-items:flex-start"><label style="margin-top:8px">উৎস / প্রতিষ্ঠান</label><div class="sugg-wrap" style="flex:1"><input type="text" id="mt_pick_inst_inp" placeholder="সব প্রতিষ্ঠান (টাইপ বা ক্লিক করুন)" value="'+esc(mtInstLabel)+'" autocomplete="off" style="margin:0"><div class="sugg-list" id="sugg-mtinst"></div></div>'+(pi?'<button type="button" class="btn alt sm clr-x" data-act="mt-clr-inst">✕</button>':'')+'</div>'+
-    mtExtraSrcUi+'<div class="row"><label>কঠিনতার স্তর</label><select id="mt-pick-diff">'+diffOpts+'</select></div><input type="text" id="mt-pick-id" placeholder="MCQ ID / Range (যেমন: 1-50, B1-B50, B72)…" value="'+esc(V.admPickId||"")+'"><input type="text" id="mt-pick-srch" placeholder="প্রশ্ন, অপশন বা উৎস লিখে খুঁজুন…" value="'+esc(V.admPickQ||"")+'"><div class="btn-row"><button type="button" class="btn alt sm" data-act="mt-pick-all">সব নির্বাচন</button><button type="button" class="btn alt sm" data-act="mt-pick-none">সব বাদ</button></div></div>'+
+  return backBtn("mt-pick-done","নির্বাচন শেষ")+'<h1>প্রশ্ন নির্বাচন: <span data-notr>'+esc(tlabel(t))+(pk.g?' <small class="meta">('+esc(pk.g)+')</small>':'')+'</span></h1><p class="meta">এই টপিকে মোট প্রশ্ন: <b>'+bn(allQ.length)+'</b>টি · নির্বাচিত: <b id="mt-pick-cnt">'+bn(hp)+'</b>টি</p><div class="panel">'+
+    '<div class="adv-head-row"><span class="meta m-0" style="font-size:12px;color:var(--ink);font-weight:700">ফিল্টার</span><button type="button" class="btn alt sm" data-act="mt-pick-reset" style="padding:2px 9px;font-size:12px;color:var(--bad)">↺ রিসেট</button></div>'+
+    '<div class="adv-grid2">'+
+      '<div class="adv-field"><label>দেখান</label><select id="mt-pick-filter"><option value="new"'+(mf==="new"?" selected":"")+'>শুধু নতুন (অন্য মডেল টেস্টে আসেনি)</option><option value="used"'+(mf==="used"?" selected":"")+'>শুধু ব্যবহৃত</option><option value="all"'+(mf==="all"?" selected":"")+'>সব</option></select></div>'+
+      '<div class="adv-field"><label>কঠিনতার স্তর</label><select id="mt-pick-diff">'+diffOpts+'</select></div>'+
+    '</div>'+
+    '<div class="adv-field"><label>ছাত্র ট্র্যাক (STP)</label><select id="mt-pick-student">'+stuOpts+'</select></div>'+
+    '<div class="adv-field"><label>প্রতিষ্ঠান / সোর্স</label><button type="button" class="adv-pick-btn" data-act="src-open" data-kind="mtinst"><span>'+esc(homeSrcSummaryText(selI,"সব প্রতিষ্ঠান","প্রতিষ্ঠান নেই"))+'</span><span>▾</span></button>'+chipsRow(selI,"mt-rm-inst",{__none:"প্রতিষ্ঠান নেই"})+'</div>'+
+    ((hasU||hasS)?('<div class="adv-grid2">'+
+      (hasU?'<div class="adv-field"><label>ইউনিট / পদ</label><button type="button" class="adv-pick-btn" data-act="src-open" data-kind="mtunit"><span>'+esc(homeSrcSummaryText(selU,"সব ইউনিট","ইউনিট নেই"))+'</span><span>▾</span></button>'+chipsRow(selU,"mt-rm-unit",{__none:"ইউনিট নেই"})+'</div>':'')+
+      (hasS?'<div class="adv-field"><label>সাল / ব্যাচ</label><button type="button" class="adv-pick-btn" data-act="src-open" data-kind="mtsess"><span>'+esc(homeSrcSummaryText(selS,"সব সাল","সাল নেই"))+'</span><span>▾</span></button>'+chipsRow(selS,"mt-rm-sess")+'</div>':'')+
+    '</div>'):'')+
+    '<div class="adv-grid2" style="margin-top:4px">'+
+      '<div class="adv-field"><label>MCQ ID / Range</label><input type="text" id="mt-pick-id" placeholder="1-50, B1-B50" value="'+esc(V.admPickId||"")+'"></div>'+
+      '<div class="adv-field"><label>খুঁজুন</label><input type="text" id="mt-pick-srch" placeholder="প্রশ্ন, অপশন বা উৎস…" value="'+esc(V.admPickQ||"")+'"></div>'+
+    '</div>'+
+    '<div class="btn-row" style="margin-top:6px"><button type="button" class="btn alt sm" data-act="mt-pick-all">সব নির্বাচন</button><button type="button" class="btn alt sm" data-act="mt-pick-none">সব বাদ</button></div></div>'+
     '<div id="mt-pick-sum" class="home-sum sticky-sum">'+mtPickSumHtml()+'</div>'+
-    '<div id="mt-pick-list">'+admMTPickListHtml()+'</div>';
+    '<div id="mt-pick-list">'+admMTPickListHtml()+'</div>'+srcPickerModalHtml();
 }
 const mtAvailList=(qs,f)=>(qs||[]).filter(x=>!isMTExcluded(x,f.exUsed,f.editMtId,f.picked));
 const mtAvail=(s,t,f,g)=>mtAvailList(BY_TKEY[tKey(s,g,t)],f).length;
 function planMTMetrics(f){
   const act=Object.keys(f.selTopics||{}).filter(k=>f.selTopics[k]),pickedMap=f.picked||{},custom=f.custom||{},exUsed=f.exUsed!==false;
-  const totReq=Math.max(1,Math.floor(+f.tot||50));
-  const warn=[],subCounts={},subDetail={},autoBySub={},autoSubs=[];
+  const rawTot=String(f.tot!=null?f.tot:"").trim();
+  const hasTot=rawTot!==""&&!isNaN(+rawTot)&&+rawTot>0;
+  const totReq=hasTot?Math.max(1,Math.floor(+rawTot)):0;
+  const warn=[],subCounts={},subDetail={},subFixed={},subAuto={},autoBySub={},autoSubs=[];
   let totalAvail=0,fixedCount=0,totalTicked=0,effPicked=0,autoPool=[],frW=0,ezW=0,mdW=0,hdW=0;
   const ensureSD=s=>{if(!subDetail[s])subDetail[s]={topics:0,custom:0,ticked:0,effPicked:0};return subDetail[s];};
   const addDiff=(qs,weight)=>{
@@ -5090,48 +5119,65 @@ function planMTMetrics(f){
   act.forEach(k=>{
     const {s,t}=splitTKey(k),sd=ensureSD(s);
     const availList=(BY_TKEY[k]||[]).filter(x=>!isMTExcluded(x,exUsed,f.editMtId,pickedMap));
-    const avail=availList.length,pkList=availList.filter(x=>!!pickedMap[x.id]),remList=availList.filter(x=>!pickedMap[x.id]);
+    const avail=availList.length,pkList=(BY_TKEY[k]||[]).filter(x=>!!pickedMap[x.id]),remList=availList.filter(x=>!pickedMap[x.id]);
     totalAvail+=avail;totalTicked+=pkList.length;sd.topics++;sd.ticked+=pkList.length;
     const cvRaw=+(custom[k]||0);
     if(cvRaw>avail)warn.push(tlabel(t)+': সর্বোচ্চ '+bn(avail)+', আপনি '+bn(cvRaw)+' লিখেছেন');
     if(cvRaw>0){
       const tk=Math.min(cvRaw,avail);
-      fixedCount+=tk;subCounts[s]=(subCounts[s]||0)+tk;sd.custom+=tk;
+      fixedCount+=tk;subCounts[s]=(subCounts[s]||0)+tk;subFixed[s]=(subFixed[s]||0)+tk;sd.custom+=tk;
       const pkTake=Math.min(pkList.length,tk);effPicked+=pkTake;sd.effPicked+=pkTake;
       if(pkList.length>=tk)addDiff(pkList,tk);
       else{addDiff(pkList,pkList.length);addDiff(remList,tk-pkList.length);}
     }else{
       const pkTake=pkList.length;
-      if(pkTake>0){fixedCount+=pkTake;effPicked+=pkTake;sd.effPicked+=pkTake;subCounts[s]=(subCounts[s]||0)+pkTake;addDiff(pkList,pkTake);}
+      if(pkTake>0){fixedCount+=pkTake;effPicked+=pkTake;sd.effPicked+=pkTake;subCounts[s]=(subCounts[s]||0)+pkTake;subFixed[s]=(subFixed[s]||0)+pkTake;addDiff(pkList,pkTake);}
       if(remList.length){if(!autoBySub[s]){autoBySub[s]=[];autoSubs.push(s);}autoBySub[s]=autoBySub[s].concat(remList);autoPool=autoPool.concat(remList);}
     }
   });
-  const isDraft=(f.status==="paused");
+  const isDraft=(f.status==="paused")||!hasTot;
   const autoNeed=isDraft?0:Math.max(0,totReq-fixedCount);
   const actualAuto=isDraft?0:Math.min(autoNeed,autoPool.length);
-  const finalTotal=isDraft?fixedCount:(fixedCount+actualAuto);
+  const finalTotal=fixedCount+actualAuto;
   if(!isDraft&&actualAuto>0&&autoPool.length){
     let rem=actualAuto;const aLen=autoPool.length;
     autoSubs.forEach((s,idx)=>{
       const av=autoBySub[s].length,est=(idx===autoSubs.length-1)?Math.min(rem,av):Math.min(av,rem,Math.round(actualAuto*av/aLen));
-      if(est>0){subCounts[s]=(subCounts[s]||0)+est;addDiff(autoBySub[s],est);rem-=est;}
+      if(est>0){subCounts[s]=(subCounts[s]||0)+est;subAuto[s]=(subAuto[s]||0)+est;addDiff(autoBySub[s],est);rem-=est;}
     });
     if(rem>0)autoSubs.forEach(s=>{
-      const av=autoBySub[s].length,cur=(subCounts[s]||0);
-      if(rem>0){const add=Math.min(rem,av);subCounts[s]=cur+add;addDiff(autoBySub[s],add);rem-=add;}
+      const av=autoBySub[s].length,cur=(subCounts[s]||0),cAuto=(subAuto[s]||0),left=av-cAuto;
+      if(rem>0&&left>0){const add=Math.min(rem,left);subCounts[s]=cur+add;subAuto[s]=cAuto+add;addDiff(autoBySub[s],add);rem-=add;}
     });
   }
   const frC=Math.round(frW),mdC=Math.round(mdW),hdC=Math.round(hdW),ezC=Math.max(0,finalTotal-frC-mdC-hdC);
-  return {act,totReq,totalAvail,fixedCount,actualAuto,finalTotal,totalTicked,effPicked,subCounts,subDetail,dc:{fr:frC,ez:ezC,md:mdC,hd:hdC},warn,isDraft};
+  return {act,hasTot,totReq:hasTot?totReq:fixedCount,totalAvail,autoPoolLen:autoPool.length,fixedCount,actualAuto,finalTotal,totalTicked,effPicked,subCounts,subDetail,subFixed,subAuto,dc:{fr:frC,ez:ezC,md:mdC,hd:hdC},warn,isDraft};
+}
+function mtTotHintState(f,pm){
+  if(!pm||!pm.act.length||f.status==="paused")return {dim:false,cls:"",txt:""};
+  const isEn=(S.lang||"en")==="en",fx=pm.fixedCount||0,auAv=pm.autoPoolLen||0,effMax=fx+auAv;
+  if(!pm.hasTot)return {dim:false,cls:"",txt:""};
+  if(auAv===0){
+    return {dim:true,cls:"warn",txt:isEn?("All Fixed ("+bn(fx)+")"):("সব Fixed ("+bn(fx)+")")};
+  }
+  if(pm.totReq>effMax){
+    return {dim:false,cls:"bad",txt:isEn?("Max "+bn(effMax)+" ("+bn(fx)+" Fixed + "+bn(auAv)+" Auto)"):("সর্বোচ্চ "+bn(effMax)+" ("+bn(fx)+" Fixed + "+bn(auAv)+" Auto)")};
+  }
+  if(pm.totReq<fx){
+    return {dim:false,cls:"warn",txt:isEn?("Min "+bn(fx)+" (Fixed)"):("সর্বনিম্ন "+bn(fx)+" (Fixed)")};
+  }
+  return {dim:false,cls:"",txt:""};
 }
 function mtSubjMetaPillsHtml(s,f,pm,T){
-  const grpMap=(T&&T[s])||{};let tot=0,avail=0;
-  Object.keys(grpMap).forEach(g=>Object.keys(grpMap[g]).forEach(t=>{const qs=grpMap[g][t];tot+=qs.length;avail+=mtAvailList(qs,f).length;}));
+  const grpMap=(T&&T[s])||{};let tot=0,avail=0,frz=0;
+  Object.keys(grpMap).forEach(g=>Object.keys(grpMap[g]).forEach(t=>{const qs=grpMap[g][t];tot+=qs.length;avail+=mtAvailList(qs,f).length;frz+=qs.filter(x=>isQFrozen(x)).length;}));
   const sd=(pm&&pm.subDetail&&pm.subDetail[s])||{topics:0,custom:0,ticked:0,effPicked:0};
-  const going=(pm&&pm.subCounts&&pm.subCounts[s])||0;
+  const fx=(pm&&pm.subFixed&&pm.subFixed[s])||0,au=(pm&&pm.subAuto&&pm.subAuto[s])||0,going=fx+au;
   const parts=['<span class="sub-pill">মোট '+bn(tot)+'</span>','<span class="sub-pill">উপলব্ধ '+bn(avail)+'</span>'];
+  if(frz>0)parts.push('<span class="sub-pill">❄️ Freeze '+bn(frz)+'</span>');
   if(sd.topics>0)parts.push('<span class="sub-pill topic">টপিক '+bn(sd.topics)+'</span>');
-  if(sd.custom>0)parts.push('<span class="sub-pill">কাস্টম '+bn(sd.custom)+'</span>');
+  if(fx>0)parts.push('<span class="sub-pill" data-notr>Fixed '+bn(fx)+'</span>');
+  if(au>0)parts.push('<span class="sub-pill" data-notr>Auto '+bn(au)+'</span>');
   if(sd.ticked>0){
     const pkLbl=sd.effPicked===sd.ticked?bn(sd.effPicked):(bn(sd.effPicked)+"/"+bn(sd.ticked));
     parts.push('<span class="sub-pill">বাছাই '+pkLbl+'</span>');
@@ -5141,17 +5187,17 @@ function mtSubjMetaPillsHtml(s,f,pm,T){
 }
 function mtPreview(f,pm){
   pm=pm||planMTMetrics(f);
-  if(!pm.act.length)return '<div class="panel m-0" style="background:var(--okbg);border:1.5px solid var(--accent);box-shadow:0 4px 12px rgba(0,0,0,.08)">নিচ থেকে টপিক বাছাই করলে এখানে Target, Picked, Avail, বণ্টন ও কঠিনতা দেখাবে।</div>';
+  if(!pm.act.length)return '<div class="panel m-0" style="background:var(--okbg);border:1.5px solid var(--accent);box-shadow:0 4px 12px rgba(0,0,0,.08)">নিচ থেকে টপিক বাছাই করলে এখানে Target, Fixed, Auto, Picked, Avail ও কঠিনতা দেখাবে।</div>';
   const pickedTxt=pm.effPicked===pm.totalTicked?bn(pm.effPicked):(bn(pm.effPicked)+"/"+bn(pm.totalTicked));
-  const subsOrder=[];Object.keys(pm.subCounts).sort((a,b)=>subjRank(a)-subjRank(b)).forEach(s=>{if(pm.subCounts[s]>0)subsOrder.push('<span data-notr>'+esc(s)+'</span> <b>'+bn(pm.subCounts[s])+'</b>');});
   let h='<div class="panel m-0" style="background:var(--okbg);border:1.5px solid var(--accent);box-shadow:0 4px 12px rgba(0,0,0,.08)">';
-  if(pm.isDraft){
-    h+='<div>📝 <span data-notr>ড্রাফট মোড</span>: মোট বাছাই <b>'+bn(pm.fixedCount)+'</b>টি (কোনো অটো-পিক হবে না) · ✋ <span data-notr>Picked</span>: <b>'+pickedTxt+'</b> · <span data-notr>Avail</span>: <b>'+bn(pm.totalAvail)+'</b></div>';
-    h+='<div style="margin-top:4px">📚 বর্তমান বণ্টন ('+bn(pm.finalTotal)+'টি): '+(subsOrder.length?subsOrder.join(' · '):'–')+'</div><div style="margin-top:2px">📊 কঠিনতা: '+diffCountsHtml(pm.dc)+'</div>';
+  if(f.status==="paused"){
+    h+='<div>📝 <span>ড্রাফট মোড</span>: Fixed <b>'+bn(pm.fixedCount)+'</b> (কোনো অটো-পিক হবে না) · ✋ <span data-notr>Picked</span>: <b>'+pickedTxt+'</b> · <span data-notr>Avail</span>: <b>'+bn(pm.totalAvail)+'</b></div>';
+  }else if(!pm.hasTot){
+    h+='<div>🎯 <span data-notr>Target</span>: <b>'+bn(pm.fixedCount)+'</b> (<span data-notr>Fixed: '+bn(pm.fixedCount)+' · Auto: 0</span>) · ✋ <span data-notr>Picked</span>: <b>'+pickedTxt+'</b> · <span data-notr>Avail</span>: <b>'+bn(pm.totalAvail)+'</b></div>';
   }else{
     h+='<div>🎯 <span data-notr>Target</span>: <b>'+bn(pm.totReq)+'</b> (<span data-notr>Fixed: '+bn(pm.fixedCount)+' · Auto: '+bn(pm.actualAuto)+'</span>) · ✋ <span data-notr>Picked</span>: <b>'+pickedTxt+'</b> · <span data-notr>Avail</span>: <b>'+bn(pm.totalAvail)+'</b></div>';
-    h+='<div style="margin-top:4px">📚 বণ্টন ('+bn(pm.finalTotal)+'টি): '+(subsOrder.length?subsOrder.join(' · '):'–')+'</div><div style="margin-top:2px">📊 কঠিনতা: '+diffCountsHtml(pm.dc)+'</div>';
   }
+  h+='<div style="margin-top:3px">📊 কঠিনতা ('+bn(pm.finalTotal)+'টি): '+diffCountsHtml(pm.dc)+'</div>';
   if(pm.warn.length)h+='<div style="color:var(--bad);margin-top:4px">⚠️ <span data-notr>'+pm.warn.map(w=>esc(w)).join(' · ')+'</span></div>';
   return h+'</div>';
 }
@@ -5173,19 +5219,29 @@ function renderMTSubBody(s){
     const gTopics=Object.keys(T[g]),gAllSel=gTopics.length>0&&gTopics.every(t=>!!(f.selTopics&&f.selTopics[tKey(s,g,t)]));
     if(g!==s)h+='<label class="grp-hdr"><input type="checkbox" data-mtgrp="'+esc(s+"||"+g)+'"'+(gAllSel?' checked':'')+'><span data-notr>'+esc(g)+'</span></label>';
     sortTopics(gTopics,t=>T[g][t],sortMode,t=>mtAvailList(T[g][t],f).length).forEach(t=>{
-      const key=tKey(s,g,t),qsAll=T[g][t],qs=mtAvailList(qsAll,f),pkN=qsAll.filter(x=>!isQFrozen(x)&&f.picked&&f.picked[x.id]).length,frzN=qsAll.filter(x=>isQFrozen(x)).length;
+      const key=tKey(s,g,t),qsAll=T[g][t],qs=mtAvailList(qsAll,f);
+      const pkAll=qsAll.filter(x=>f.picked&&f.picked[x.id]);
+      const pkN=pkAll.length,frzAll=qsAll.filter(x=>isQFrozen(x)),frzN=frzAll.length;
+      const frzPkN=frzAll.filter(x=>f.picked&&f.picked[x.id]).length;
       const isSel=!!(f.selTopics&&f.selTopics[key]),cVal=(f.custom&&f.custom[key])!=null?f.custom[key]:"",isBlue=isSel&&pkN>0;
       const overMax=cVal!==""&&(+cVal>qs.length),pickNote=(isBlue&&+cVal>0&&+cVal<pkN),totAllQ=qsAll.length;
+      const metaParts=['Total '+bn(totAllQ),'Avail '+bn(qs.length)];
+      if(frzN>0){
+        if(frzPkN>0)metaParts.push('<span class="frz-badge picked">❄️ Freeze '+bn(frzN)+' ('+bn(frzPkN)+'টি বাছাই)</span>');
+        else metaParts.push('❄️ Freeze '+bn(frzN));
+      }
+      if(pkN>0)metaParts.push('<span class="sub-pill topic" style="font-weight:700">✓ Pick '+bn(pkN)+'</span>');
+      if(sortMode==="least")metaParts.push('ব্যবহৃত '+bn(topicStat(qsAll).used)+'/'+bn(totAllQ));
       h+='<div class="mt-topic-row'+(isBlue?' picked':'')+'">'+
         '<div class="mt-topic-top"><input type="checkbox" data-mttop="'+esc(key)+'"'+(isSel?' checked':'')+' style="margin-top:2px">'+
-          '<div class="mt-topic-info"><b data-notr>'+esc(tlabel(t))+'</b>'+(isBlue?' <span style="background:var(--accent);color:var(--accent-ink);font-size:12px;font-weight:700;padding:1px 7px;border-radius:999px;white-space:nowrap">✔ বাছাই '+bn(pkN)+'টি</span>':'')+
-            '<div class="meta m-0" style="font-size:13px">মোট '+bn(totAllQ)+' · উপলব্ধ '+bn(qs.length)+' · বাছাই '+bn(pkN)+(frzN?' · ❄️ ফ্রিজ '+bn(frzN):'')+(sortMode==="least"?' · ব্যবহৃত '+bn(topicStat(qsAll).used)+'/'+bn(totAllQ):'')+'</div></div></div>'+
+          '<div class="mt-topic-info"><b data-notr>'+esc(tlabel(t))+'</b>'+
+            '<div class="meta m-0" style="font-size:13px">'+metaParts.join(' · ')+'</div></div></div>'+
         '<div class="mt-topic-ctrls">'+
           '<input type="number" min="0" max="'+qs.length+'" placeholder="অটো" data-mtcust="'+esc(key)+'" data-max="'+qs.length+'" data-pkn="'+pkN+'" value="'+esc(cVal)+'" style="width:78px;padding:4px 7px;font-size:14px"'+(!isSel?' disabled':'')+'>'+
           '<small data-mtcustwarn="'+esc(key)+'" style="color:var(--bad);font-weight:700;display:'+(overMax?'inline':'none')+'">সর্বোচ্চ '+bn(qs.length)+'</small>'+
           '<button type="button" class="btn alt sm" data-act="mt-pick-open" data-key="'+esc(key)+'"'+(!isSel?' disabled style="opacity:.4"':'')+'>বাছাই</button>'+
         '</div>'+
-        '<div class="meta" data-mtpicknote="'+esc(key)+'" style="margin:4px 0 0;padding-left:28px;font-size:13px;color:var(--accent);display:'+(pickNote?'block':'none')+'">বাছাই করা '+bn(pkN)+'টি থেকে র‍্যান্ডম '+bn(+cVal)+'টি যাবে</div>'+
+        '<div class="meta" data-mtpicknote="'+esc(key)+'" style="margin:4px 0 0;padding-left:28px;font-size:13px;color:var(--bad);font-weight:700;display:'+(pickNote?'block':'none')+'">বাছাই করা '+bn(pkN)+'টি থেকে র‍্যান্ডম '+bn(+cVal)+'টি যাবে</div>'+
       '</div>';
     });
   });
@@ -5195,7 +5251,7 @@ function admMTGateHtml(){
   const g=V.mtGate;if(!g)return "";
   if(!g.draft&&g.checking)return '<div class="mt-gate"><b>⏳ সর্বশেষ অসম্পূর্ণ পরিবর্তন আছে কি না চেক হচ্ছে…</b></div>';
   if(!g.draft)return "";
-  const d=g.draft,pkCnt=Object.keys(d.picked||{}).filter(id=>d.picked[id]&&BY[id]&&!isQFrozen(BY[id])).length,curCnt=Object.keys((V.mtForm&&V.mtForm.picked)||{}).filter(id=>V.mtForm.picked[id]&&BY[id]&&!isQFrozen(BY[id])).length;
+  const d=g.draft,pkCnt=Object.keys(d.picked||{}).filter(id=>d.picked[id]&&BY[id]).length,curCnt=Object.keys((V.mtForm&&V.mtForm.picked)||{}).filter(id=>V.mtForm.picked[id]&&BY[id]).length;
   return '<div class="mt-gate"><b>⚡ এই মডেল টেস্টের সর্বশেষ অসম্পূর্ণ পরিবর্তন পাওয়া গেছে!</b><div class="meta" style="margin:4px 0 8px;color:var(--ink)">নাম: <b data-notr>'+esc(d.title||"")+'</b> · সর্বশেষ সেভ: '+fmt(d.updatedAt)+' · বাছাই: <b>'+bn(pkCnt)+'টি</b>'+(V.mtForm.editMtId?' (আসল সেভ করায়: '+bn(curCnt)+'টি)':'')+'<br><small>নিচে কাজ করার আগে যেকোনো একটি বেছে নিন:</small></div><div class="btn-row"><button type="button" class="btn sm" data-act="mt-gate-resume">↺ সর্বশেষ থেকে চালিয়ে যান</button><button type="button" class="btn alt sm" data-act="mt-gate-discard" style="color:var(--bad)">✕ বাতিল করে আসলটি রাখুন</button></div></div>';
 }
 function admMTFormView(){
@@ -5217,7 +5273,12 @@ function admMTFormView(){
   h+=admMTGateHtml();
   h+='<div class="'+(locked?'mt-locked':'')+'">';
   if(isEdit&&f.hasScores>0)h+='<div class="dup-warn">⚠️ ইতিমধ্যে '+bn(f.hasScores)+' জন এই মডেল টেস্ট জমা দিয়েছেন। প্রশ্ন বদলালে আগের পরীক্ষার্থীদের উত্তর ওই প্রশ্নগুলোই থাকবে।</div>';
-  h+='<div class="panel">'+fld("মডেল টেস্টের নাম","mt_title",f.title!==undefined?f.title:"মডেল টেস্ট ০১")+'<div class="row" style="margin-top:6px"><label>প্রকাশের অবস্থা</label><select id="mt_status"><option value="active"'+(f.status!=="paused"?' selected':'')+'>সক্রিয় / শিডিউলকৃত (সময়ে লাইভ হবে)</option><option value="paused"'+(f.status==="paused"?' selected':'')+'>ড্রাফট / বন্ধ (ইউজার দেখবে না)</option></select></div><div class="grid2"><div><label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">প্রকাশ ও শুরুর সময় (Schedule)</label><input type="datetime-local" id="mt_start" value="'+(f.startAt||nowStr)+'"></div><div><label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">শেষের সময়</label><input type="datetime-local" id="mt_end" value="'+(f.endAt||endStr)+'"></div></div><div class="grid2" style="margin-top:6px"><div>'+fld("মোট সময় (মিনিট, ফাঁকা = অটো)","mt_dur",f.durMin||"")+'</div><div><label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">মোট প্রশ্ন সংখ্যা (Auto বণ্টন)</label><input type="number" id="mt_tot" min="1" value="'+(f.tot||50)+'" style="width:100%;margin-top:2px"></div></div>';
+  const autoDurM=pm.finalTotal?Math.max(1,Math.round(pm.finalTotal*0.5)):0,tHint=mtTotHintState(f,pm);
+  h+='<div class="panel">'+fld("মডেল টেস্টের নাম","mt_title",f.title!=null?f.title:"","Give exam name")+
+    '<div class="row" style="margin-top:6px"><label>প্রকাশের অবস্থা</label><select id="mt_status"><option value="active"'+(f.status!=="paused"?' selected':'')+'>সক্রিয় / শিডিউলকৃত (সময়ে লাইভ হবে)</option><option value="paused"'+(f.status==="paused"?' selected':'')+'>ড্রাফট / বন্ধ (ইউজার দেখবে না)</option></select></div>'+
+    '<div class="grid2"><div><label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">প্রকাশ ও শুরুর সময় (Schedule)</label><input type="datetime-local" id="mt_start" value="'+(f.startAt||nowStr)+'"></div><div><label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">শেষের সময়</label><input type="datetime-local" id="mt_end" value="'+(f.endAt||endStr)+'"></div></div>'+
+    '<div class="grid2" style="margin-top:6px"><div><label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">মোট সময় (মিনিট, ফাঁকা = অটো)</label><input type="text" id="mt_dur" value="'+esc(f.durMin||"")+'" placeholder="'+(autoDurM?(autoDurM+' min'):'Auto')+'"></div>'+
+    '<div><label style="display:block;margin-top:6px;color:var(--muted);font-size:14px">মোট প্রশ্ন সংখ্যা (Auto বণ্টন)</label><div style="display:flex;align-items:center;gap:6px"><input type="number" id="mt_tot" min="1" value="'+esc(f.tot!=null?f.tot:"")+'" placeholder="Fixed অনুযায়ী" class="'+(tHint.dim?'n-inactive':'')+'" style="flex:1;min-width:0;margin-top:2px"><span id="mt-tot-max" data-notr style="font-size:13px;font-weight:700;padding:4px 8px;border-radius:999px;background:var(--okbg);color:var(--ok);border:1px solid var(--ok);white-space:nowrap">/ '+bn(pm.totalAvail)+'</span></div><div id="mt-tot-warn" class="n-hint'+(tHint.cls?' '+tHint.cls:'')+'" data-notr style="margin:4px 0 0;display:'+(tHint.txt?'block':'none')+'">'+esc(tHint.txt)+'</div></div></div>';
   h+='<button type="button" class="btn alt sm adv-btn'+(V.mtAdv?' open':'')+'" data-act="toggle-mt-adv" aria-expanded="'+(V.mtAdv?'true':'false')+'" style="margin-top:10px"><span>⚙️ আরও সেটিংস</span><span>'+(V.mtAdv?'▲':'▼')+'</span></button>';
   h+='<div id="mt-adv-wrap" class="adv-box" style="display:'+(V.mtAdv?'block':'none')+'">'+
     '<div class="adv-field"><label>নেগেটিভ মার্ক (প্রতি ভুলে)</label><input type="text" id="mt_neg" value="'+esc(f.neg!=null?f.neg:NEG)+'"></div>'+
@@ -5229,7 +5290,7 @@ function admMTFormView(){
     '<div class="adv-tog-row" style="padding-bottom:2px"><span>আগে ব্যবহৃত প্রশ্ন বাদ দিন (Lock)</span><input type="checkbox" id="mt_ex_used"'+(f.exUsed?' checked':'')+'></div>'+
   '</div></div>';
   h+='<div id="mt-live-sum" class="sticky-bar" style="margin-bottom:12px">'+mtPreview(f,pm)+'</div>';
-  h+='<button class="btn mb-10" id="mt-create-submit"'+(locked||!pm.finalTotal?' disabled':'')+'>'+mtSubmitBtnText(f,pm)+'</button>';
+  h+='<button class="btn mb-10" id="mt-create-submit"'+(locked||((f.status==="paused")?!pm.act.length:!pm.finalTotal)?' disabled':'')+'>'+mtSubmitBtnText(f,pm)+'</button>';
   h+='<h2>টপিক নির্বাচন ও প্রশ্ন সংখ্যা</h2><p class="meta">টপিক ও প্রশ্ন বাছাই করতে নিচের বিষয়ের ফোল্ডারে ট্যাপ করুন।</p>'+topicSortSelect("mtSort",V.cfg.mtSort||"az",ADM_SORT_OPTS);
   Object.keys(T).forEach(s=>{
     h+='<div class="folder-card" data-open-card="1" data-ftab="mt" data-subj="'+esc(s)+'">'+
@@ -5246,17 +5307,17 @@ function openEditModelTest(mtId){
   let selTopics={},picked={},custom={},customAuto={};
   if(mt.status==="paused"&&mt.draftState){
     selTopics=Object.assign({},mt.draftState.selTopics||{});
-    Object.keys(mt.draftState.picked||{}).forEach(id=>{if(mt.draftState.picked[id]&&BY[id]&&!isQFrozen(BY[id]))picked[id]=true;});
+    Object.keys(mt.draftState.picked||{}).forEach(id=>{if(mt.draftState.picked[id]&&BY[id])picked[id]=true;});
     custom=Object.assign({},mt.draftState.custom||{});
     customAuto=Object.assign({},mt.draftState.customAuto||{});
   }else{
     const counts={};
-    (mt.qids||[]).forEach(id=>{const q=BY[id];if(!q||isQFrozen(q))return;const k=qTKey(q);selTopics[k]=true;picked[id]=true;counts[k]=(counts[k]||0)+1;});
+    (mt.qids||[]).forEach(id=>{const q=BY[id];if(!q)return;const k=qTKey(q);selTopics[k]=true;picked[id]=true;counts[k]=(counts[k]||0)+1;});
     Object.keys(counts).forEach(k=>{custom[k]=String(counts[k]);customAuto[k]=true;});
   }
-  const draftTot=(mt.draftState&&mt.draftState.tot!=null)?mt.draftState.tot:((mt.qids||[]).length||50);
+  const draftTot=(mt.draftState&&mt.draftState.tot!=null)?mt.draftState.tot:((mt.qids||[]).length||"");
   V.admMTSubj=null;V.mtAdv=false;
-  V.mtForm={editMtId:mt.id,title:mt.title,startAt:toLocalInput(mt.startAt),endAt:toLocalInput(mt.endAt),durMin:mt.dur?String(Math.round(mt.dur/60)):"",neg:mt.neg!=null?mt.neg:NEG,lockOpt:!!mt.lockOpt,status:mt.status==="paused"?"paused":"active",filter:"new",exUsed:true,selTopics,picked,custom,customAuto,subjOrder:(mt.subjOrder||[]).slice(),mode:mt.mode||"subject",order:mt.order||"rand",tot:draftTot,hasScores:0,pickDiff:"no_frozen"};
+  V.mtForm=Object.assign(freshMTForm(),{editMtId:mt.id,title:mt.title,startAt:toLocalInput(mt.startAt),endAt:toLocalInput(mt.endAt),durMin:mt.dur?String(Math.round(mt.dur/60)):"",neg:mt.neg!=null?mt.neg:NEG,lockOpt:!!mt.lockOpt,status:mt.status==="paused"?"paused":"active",filter:"new",exUsed:true,selTopics,picked,custom,customAuto,subjOrder:(mt.subjOrder||[]).slice(),mode:mt.mode||"subject",order:mt.order||"rand",tot:draftTot,hasScores:0,pickDiff:"no_frozen"});
   DB.collection("modelTests").doc(mt.id).collection("scores").get().then(sn=>{if(V.mtForm&&V.mtForm.editMtId===mt.id&&sn.size){V.mtForm.hasScores=sn.size;render();}}).catch(()=>{});
   openMTCreateWithGate(mtWorkKey(mt.id));
   navPush(()=>{V.admMTCreate=true;});
@@ -5293,10 +5354,11 @@ function createModelTest(){
   const negEl=document.getElementById("mt_neg");let negVal=negEl?+negEl.value:(f.neg!=null?+f.neg:NEG);if(isNaN(negVal))negVal=NEG;
   const modeEl=document.getElementById("mt_mode"),ordEl=document.getElementById("mt_order"),modeVal=modeEl?modeEl.value:(f.mode||"subject"),ordVal=ordEl?ordEl.value:(f.order||"rand");
   const exUsedEl=document.getElementById("mt_ex_used"),exUsed=exUsedEl?exUsedEl.checked:(f.exUsed!==false);
-  const totEl=document.getElementById("mt_tot"),totReq=totEl?(+totEl.value||50):(+f.tot||50);
+  const totEl=document.getElementById("mt_tot"),rawTot=totEl?totEl.value.trim():String(f.tot!=null?f.tot:"").trim();
+  const hasTot=rawTot!==""&&!isNaN(+rawTot)&&+rawTot>0,totReq=hasTot?Math.max(1,Math.floor(+rawTot)):0;
   const selTop=f.selTopics||{},activeKeys=Object.keys(selTop).filter(k=>selTop[k]);
   if(!activeKeys.length){alert("কমপক্ষে একটি টপিক নির্বাচন করুন।");return;}
-  const pickedMap=f.picked||{},pickedIds=Object.keys(pickedMap).filter(id=>pickedMap[id]&&BY[id]&&!isQFrozen(BY[id])&&selTop[qTKey(BY[id])]),custom=f.custom||{},finalIds=[],customAdded={};
+  const pickedMap=f.picked||{},pickedIds=Object.keys(pickedMap).filter(id=>pickedMap[id]&&BY[id]&&selTop[qTKey(BY[id])]),custom=f.custom||{},finalIds=[],customAdded={};
   activeKeys.forEach(k=>{
     const {s,g,t}=splitTKey(k),pk=pickedIds.filter(id=>qTKey(BY[id])===k),cv=Math.min(+custom[k]||0,mtAvail(s,t,f,g));
     if(cv<=0){pk.forEach(id=>finalIds.push(id));return;}
@@ -5306,7 +5368,7 @@ function createModelTest(){
     (ordVal==="serial"?remPool:shuffle(remPool)).slice(0,cv-pk.length).forEach(x=>finalIds.push(x.id));
   });
   const isDraft=(statusVal==="paused");
-  if(!isDraft){
+  if(!isDraft&&hasTot){
     const remNeed=totReq-finalIds.length;
     if(remNeed>0){
       let autoCands=[];
@@ -5323,13 +5385,13 @@ function createModelTest(){
     if(!confirm("'"+title+"' – মোট "+orderedIds.length+"টি প্রশ্ন\r\n\r\n"+sumLines+"\r\n\r\n"+(isEdit?"পরিবর্তন সেভ করবেন?":"পাবলিশ করবেন?")))return;
   }
   const mtId=isEdit?f.editMtId:("mt_"+Date.now().toString(36)),finalDur=durMin>0?(durMin*60):(orderedIds.length*SEC_PER_Q),now=nextUpd();
-  const cleanPickedDraft={};Object.keys(f.picked||{}).forEach(id=>{if(f.picked[id]&&BY[id]&&!isQFrozen(BY[id]))cleanPickedDraft[id]=true;});
+  const cleanPickedDraft={};Object.keys(f.picked||{}).forEach(id=>{if(f.picked[id]&&BY[id])cleanPickedDraft[id]=true;});
   const draftState={
     selTopics:Object.assign({},f.selTopics||{}),
     picked:cleanPickedDraft,
     custom:Object.assign({},f.custom||{}),
     customAuto:Object.assign({},f.customAuto||{}),
-    tot:totReq
+    tot:hasTot?totReq:""
   };
   const lockOptEl=document.getElementById("mt_lock_opt"),lockOptVal=lockOptEl?lockOptEl.checked:!!f.lockOpt;
   const mtData={id:mtId,title,startAt,endAt,dur:finalDur,neg:negVal,lockOpt:lockOptVal,qids:orderedIds,mode:modeVal,order:ordVal,createdAt:(oldMt&&oldMt.createdAt)||Date.now(),updatedAt:Date.now(),status:statusVal,scoreVer:QMETA.scoreVer||0,draftState:isDraft?draftState:null};
@@ -5704,6 +5766,7 @@ const TR_PAIRS=[
   ["প্রশ্ন, অপশন, প্রতিষ্ঠান বা ব্যাখ্যায় ভুল থাকলে ঠিক করে অ্যাডমিনের কাছে পাঠান।","Fix mistakes in question, options, institution, or explanation and send to admin."],
   ["মুছে ফেলা পরীক্ষা ও মডেল টেস্ট এখানে ৭ দিন জমা থাকবে। ৭ দিন পর স্থায়ীভাবে মুছে যাবে।","Deleted exams & model tests stay here for 7 days, then get permanently removed."],
   ["পরীক্ষায় ভুল করা প্রশ্ন এখানে নিজে থেকে জমা হবে। পরে ঠিক উত্তর দিলে সরে যাবে।","Wrong answers from exams appear here automatically and disappear once answered correctly."],
+  ["নিচ থেকে টপিক বাছাই করলে এখানে Target, Fixed, Auto, Picked, Avail ও কঠিনতা দেখাবে।","Select topics below to see Target, Fixed, Auto, Picked, Avail & difficulty."],
   ["এই সংখ্যার কোনো ভুল প্রশ্ন এখনো নেই।","No questions with this wrong count yet."],
   ["এই বাকেটে আর নতুন প্রশ্ন নেই (সব প্রশ্ন চাপুন)","No unseen questions left in this bucket (switch to All)"],
   ["এই ভুল সংখ্যার কোনো প্রশ্ন নেই।","No questions match this wrong count."],
@@ -5748,9 +5811,11 @@ const TR_PAIRS=[
   ["মডেল টেস্ট ফ্রিজ/আনফ্রিজের অনুরোধ করতে পারবে","Can request freeze/unfreeze for Model Tests"],
   ["ফ্রিজ/আনফ্রিজ অনুরোধ অপেক্ষমাণ","Freeze/unfreeze request pending"],
   ["সর্বোচ্চ","Max"],
+  ["সর্বনিম্ন","Min"],
   ["প্রশ্ন, অপশন, প্রতিষ্ঠান বা টপিক লিখে খুঁজুন…","Search by question, option, source, or topic…"],
   ["প্রশ্ন, অপশন, প্রতিষ্ঠান বা টপিক লিখুন…","Search by question, option, source, or topic…"],
   ["প্রশ্ন, অপশন বা উৎস লিখে খুঁজুন…","Search by question, option, or source…"],
+  ["প্রশ্ন, অপশন বা উৎস…","Question, option, or source…"],
   ["ID, প্রশ্ন, অপশন বা উৎস লিখে ইমপোর্ট খুঁজুন…","Search imports by ID, question, option, or source…"],
   ["আগে থেকে অ্যাকাউন্ট আছে, লগইন করুন","Already have an account? Log in"],
   ["ডেটাবেস থেকে প্রশ্ন লোড হয়নি বা কোনো প্রশ্ন নেই।","No questions loaded from database."],
@@ -5776,6 +5841,20 @@ const TR_PAIRS=[
   ["লাইভ মডেল টেস্ট ম্যানেজমেন্ট","Live Model Test Management"],
   ["টপিক নির্বাচন ও প্রশ্ন সংখ্যা","Topic Selection & Question Count"],
   ["মডেল টেস্ট তৈরি ও পাবলিশ করুন","Create & Publish Model Test"],
+  ["মডেল টেস্টের নাম","Model Test Name"],
+  ["প্রকাশের অবস্থা","Status"],
+  ["শেষের সময়","End Time"],
+  ["এই টপিকে মোট প্রশ্ন:","Total in this topic:"],
+  ["-- ছাত্র ট্র্যাক: বন্ধ --","-- Student Track: Off --"],
+  ["ছাত্র ট্র্যাক (STP)","Student Track (STP)"],
+  ["শুধু ব্যবহৃত","Used only"],
+  ["ড্রাফট হিসেবে সেভ করুন","Save as Draft"],
+  ["ড্রাফট আপডেট করুন","Update Draft"],
+  ["পরিবর্তন সেভ করুন","Save Changes"],
+  ["(কোনো অটো-পিক হবে না)","(no auto-pick)"],
+  ["ড্রাফট মোড","Draft Mode"],
+  ["Fixed অনুযায়ী","Fixed only"],
+  ["Fixed অনুযায়ী","Fixed only"],
   ["শুধু নতুন (অন্য মডেল টেস্টে আসেনি)","New only (unused in other Model Tests)"],
   ["ফ্রিজ বাদে সব (🟢🟡🔴)","Exclude Freeze (🟢🟡🔴)"],
   ["ফ্রিজ বাদে সব","Exclude Freeze"],
@@ -6055,8 +6134,12 @@ const TR_PAIRS=[
   ["পাওয়া গেছে:","Found:"],
   ["দেখাচ্ছে","showing"],
   ["উপলব্ধ","Avail"],
+  ["বাছাই করা","From picked"],
+  ["থেকে র‍্যান্ডম","random"],
+  ["যাবে","will be taken"],
   ["বাছাই:","Picked:"],
   ["বাছাই","Pick"],
+  ["ফিল্টার","Filters"],
   ["কাস্টম","Custom"],
   ["যাচ্ছে","Going"],
   ["ব্যবহৃত","Used"],
@@ -6212,7 +6295,8 @@ function render(){
   else if(V.tab==="prog")html=prog();else if(V.tab==="admin"&&ADMIN)html=adminView();else html=listTab(V.tab==="admin"?"fav":V.tab);
 
   app.innerHTML=qErrBanner()+html;trDom(app);
-  if(V.tab==="home"&&!s&&!V.edit){if(!V.homeSubj)renderHomeSearch();if(V.srcPicker)renderSrcModalList();}
+  if(V.tab==="home"&&!s&&!V.edit&&!V.homeSubj)renderHomeSearch();
+  if(V.srcPicker&&!V.edit)renderSrcModalList();
   if(V.tab==="admin"&&ADMIN&&!V.edit&&V.admLog&&!V.imp)renderUsageLogList();
   if(V.tab==="admin"&&ADMIN&&!V.edit&&V.admTopics&&!(V.adm&&V.adm.key)&&!V.imp)renderAdmSearch();
   if(V.tab==="admin"&&ADMIN&&!V.edit&&V.admHist&&!V.imp&&!V.histState.folder&&V.histState.mode!=="trash")renderHistGlobalSearch();
@@ -6251,6 +6335,12 @@ function refreshMTLiveUI(){
   if(sumEl){sumEl.innerHTML=mtPreview(f,pm);trDom(sumEl);}
   const canSubmit=!V.mtGate&&((f.status==="paused")?pm.act.length>0:pm.finalTotal>0);
   if(btn){btn.disabled=!canSubmit;btn.textContent=tr(mtSubmitBtnText(f,pm));}
+  const tmEl=document.getElementById("mt-tot-max"),twEl=document.getElementById("mt-tot-warn"),tiEl=document.getElementById("mt_tot"),drEl=document.getElementById("mt_dur");
+  if(tmEl)tmEl.textContent="/ "+bn(pm.totalAvail);
+  const tH=mtTotHintState(f,pm);
+  if(tiEl)tiEl.classList.toggle("n-inactive",!!tH.dim);
+  if(twEl){twEl.style.display=tH.txt?"block":"none";twEl.className="n-hint"+(tH.cls?" "+tH.cls:"");twEl.textContent=tH.txt;}
+  if(drEl){const adm=pm.finalTotal?Math.max(1,Math.round(pm.finalTotal*0.5)):0;drEl.placeholder=adm?(adm+" min"):"Auto";}
   const T=V._mtT||{};
   document.querySelectorAll("[data-mtmeta]").forEach(el=>{
     const sNm=el.dataset.mtmeta;
@@ -6274,7 +6364,7 @@ function openSubjectFolder(fTab,subj){
 }
 
 document.addEventListener("click",e=>{if(!e.target.closest(".sugg-wrap"))closeSuggs();});
-const SUGG_ID_MAP={a_i:"i",a_u:"au",a_y:"ay",tl_s:"tls",tl_ren_s:"rens",mt_pick_inst_inp:"mtinst",mt_pick_unit_inp:"mtunit",mt_pick_sess_inp:"mtsess"};
+const SUGG_ID_MAP={a_i:"i",a_u:"au",a_y:"ay",tl_s:"tls",tl_ren_s:"rens"};
 app.addEventListener("focusin",e=>{const k=SUGG_ID_MAP[e.target.id];if(k)showSugg(k,"");else if(e.target.id&&e.target.id.indexOf("imp_ng_")===0)showSugg("impng","");});
 app.addEventListener("click",e=>{
   if(e.target&&e.target.id==="src-modal-bg"){V.srcPicker=null;return render();}
@@ -6308,9 +6398,6 @@ app.addEventListener("click",e=>{
     else if(k==="tls"){const el=document.getElementById("tl_s");if(el)el.value=val;const tg=document.getElementById("tl_g"),tw=document.getElementById("tl_new_grp_wrap");if(tg)tg.innerHTML=groupSelectOpts(val,"",true);if(tw)tw.style.display="none";}
     else if(k==="rens"){const el=document.getElementById("tl_ren_s");if(el)el.value=val;const rg=document.getElementById("tl_ren_g"),rw=document.getElementById("tl_ren_new_grp_wrap");if(rg)rg.innerHTML=groupSelectOpts(val,"",true);if(rw)rw.style.display="none";updateRenamePreview();}
     else if(k==="impng"){if(V.imp&&V.imp.topEdit){V.imp.topEdit.g=val;const el=document.getElementById("imp_ng_"+V.imp.topEdit.i);if(el)el.value=val;}}
-    else if(k==="mtinst"){V.mtForm.pickInst=(val==="উৎস নেই"?"__none":val);V.mtForm.pickUnit="";V.mtForm.pickSess="";render();return;}
-    else if(k==="mtunit"){V.mtForm.pickUnit=(val==="ইউনিট নেই"?"__none":val);V.mtForm.pickSess="";render();return;}
-    else if(k==="mtsess"){V.mtForm.pickSess=val;render();return;}
     closeSuggs();return;
   }
   if(t.id==="toSignup"){V_AUTH={mode:"signup",msg:"",ok:false};return render();}
@@ -6341,7 +6428,14 @@ app.addEventListener("click",e=>{
   if(act==="open-folder")return openSubjectFolder(t.dataset.ftab,t.dataset.subj);
   if(act==="close-folder")return stepBack();
   if(act==="src-open"){
-    const k=t.dataset.kind,cur=k==="inst"?cfgArr("insts","inst"):(k==="unit"?cfgArr("units","unit"):cfgArr("sessList","sess"));
+    const k=t.dataset.kind;
+    let cur=[];
+    if(k==="inst")cur=cfgArr("insts","inst");
+    else if(k==="unit")cur=cfgArr("units","unit");
+    else if(k==="sess")cur=cfgArr("sessList","sess");
+    else if(k==="mtinst")cur=mtArr("pickInsts","pickInst");
+    else if(k==="mtunit")cur=mtArr("pickUnits","pickUnit");
+    else if(k==="mtsess")cur=mtArr("pickSessList","pickSess");
     V.srcPicker={kind:k,q:"",temp:cur.slice()};return render();
   }
   if(act==="src-modal-cancel"){V.srcPicker=null;return render();}
@@ -6353,10 +6447,13 @@ app.addEventListener("click",e=>{
   if(act==="src-modal-done"){
     if(!V.srcPicker)return;
     const k=V.srcPicker.kind,arr=V.srcPicker.temp.slice();
-    if(k==="inst"){V.cfg.insts=arr;V.cfg.inst="";pruneHomeSrcFilters();}
-    else if(k==="unit"){V.cfg.units=arr;V.cfg.unit="";pruneHomeSrcFilters();}
-    else{V.cfg.sessList=arr;V.cfg.sess="";}
-    V.srcPicker=null;savePrefs(false);return render();
+    if(k==="inst"){V.cfg.insts=arr;V.cfg.inst="";pruneHomeSrcFilters();savePrefs(false);}
+    else if(k==="unit"){V.cfg.units=arr;V.cfg.unit="";pruneHomeSrcFilters();savePrefs(false);}
+    else if(k==="sess"){V.cfg.sessList=arr;V.cfg.sess="";savePrefs(false);}
+    else if(k==="mtinst"){V.mtForm.pickInsts=arr;V.mtForm.pickInst="";pruneMTSrcFilters();saveMTWorkDraft(false);}
+    else if(k==="mtunit"){V.mtForm.pickUnits=arr;V.mtForm.pickUnit="";pruneMTSrcFilters();saveMTWorkDraft(false);}
+    else if(k==="mtsess"){V.mtForm.pickSessList=arr;V.mtForm.pickSess="";saveMTWorkDraft(false);}
+    V.srcPicker=null;return render();
   }
   if(act==="home-adv-reset"){
     Object.assign(V.cfg,{inst:"",insts:[],unit:"",units:[],sess:"",sessList:[],diff:"",mcq:"",mode:"subject",order:"rand",reveal:"end",timer:true,showTopic:false});
@@ -6408,12 +6505,16 @@ app.addEventListener("click",e=>{
   if(act==="home-rm-inst"){V.cfg.insts=cfgArr("insts","inst").filter(x=>x!==t.dataset.val);V.cfg.inst="";pruneHomeSrcFilters();savePrefs(false);render();return;}
   if(act==="home-rm-unit"){V.cfg.units=cfgArr("units","unit").filter(x=>x!==t.dataset.val);V.cfg.unit="";pruneHomeSrcFilters();savePrefs(false);render();return;}
   if(act==="home-rm-sess"){V.cfg.sessList=cfgArr("sessList","sess").filter(x=>x!==t.dataset.val);V.cfg.sess="";savePrefs(false);render();return;}
+  if(act==="mt-rm-inst"){V.mtForm.pickInsts=mtArr("pickInsts","pickInst").filter(x=>x!==t.dataset.val);V.mtForm.pickInst="";pruneMTSrcFilters();saveMTWorkDraft(false);render();return;}
+  if(act==="mt-rm-unit"){V.mtForm.pickUnits=mtArr("pickUnits","pickUnit").filter(x=>x!==t.dataset.val);V.mtForm.pickUnit="";pruneMTSrcFilters();saveMTWorkDraft(false);render();return;}
+  if(act==="mt-rm-sess"){V.mtForm.pickSessList=mtArr("pickSessList","pickSess").filter(x=>x!==t.dataset.val);V.mtForm.pickSess="";saveMTWorkDraft(false);render();return;}
   if(act==="home-clr-src"){V.cfg.inst="";V.cfg.insts=[];V.cfg.unit="";V.cfg.units=[];V.cfg.sess="";V.cfg.sessList=[];savePrefs(false);render();return;}
   if(act==="home-clr-unit"){V.cfg.unit="";V.cfg.units=[];V.cfg.sess="";V.cfg.sessList=[];savePrefs(false);render();return;}
   if(act==="home-clr-sess"){V.cfg.sess="";V.cfg.sessList=[];savePrefs(false);render();return;}
-  if(act==="mt-clr-inst"){V.mtForm.pickInst="";V.mtForm.pickUnit="";V.mtForm.pickSess="";render();return;}
-  if(act==="mt-clr-unit"){V.mtForm.pickUnit="";V.mtForm.pickSess="";render();return;}
-  if(act==="mt-clr-sess"){V.mtForm.pickSess="";render();return;}
+  if(act==="mt-pick-reset"){
+    Object.assign(V.mtForm,{filter:"new",pickDiff:"no_frozen",pickStudent:"",pickInst:"",pickInsts:[],pickUnit:"",pickUnits:[],pickSess:"",pickSessList:[]});
+    V.admPickId="";V.admPickQ="";saveMTWorkDraft(false);render();return;
+  }
   if(act==="fmt-txt")return wrapTextareaSelection(t.dataset.target,t.dataset.tag);
   if(act==="exrename")return renamePracticeExam(t.dataset.exid);
   if(act==="sub-tog"){
@@ -6736,17 +6837,17 @@ app.addEventListener("click",e=>{
   if(act==="mt-pick-open"){
     if(V.mtGate)return;
     if(!V.usrList&&!V.usrLoading)watchUsers();
-    if(V.mtForm&&V.mtForm.picked)Object.keys(V.mtForm.picked).forEach(id=>{if(!BY[id]||isQFrozen(BY[id]))delete V.mtForm.picked[id];});
+    if(V.mtForm&&V.mtForm.picked)Object.keys(V.mtForm.picked).forEach(id=>{if(!BY[id])delete V.mtForm.picked[id];});
     V.pickStuAtt={uid:"",items:[],loading:false,loaded:false};
     V.pickTopSnap=Object.assign({},V.mtForm.picked||{});
-    return navPush(()=>{V.admPickKey=t.dataset.key;V.admPickQ="";V.admPickId="";V.mtForm.filter="new";V.mtForm.pickInst="";V.mtForm.pickUnit="";V.mtForm.pickSess="";V.mtForm.pickDiff="no_frozen";V.pickRev={};});
+    return navPush(()=>{V.admPickKey=t.dataset.key;V.admPickQ="";V.admPickId="";V.pickRev={};pruneMTSrcFilters();});
   }
   if(act==="pick-revq"){
     V.pickRev=V.pickRev||{};V.pickRev[t.dataset.qid]=!V.pickRev[t.dataset.qid];
     const lst=document.getElementById("mt-pick-list");if(lst){lst.innerHTML=admMTPickListHtml();trDom(lst);}else{const yp=app.scrollTop;render();app.scrollTop=yp;}return;
   }
   if(act==="mt-pick-all"||act==="mt-pick-none"){
-    V.mtForm.picked=V.mtForm.picked||{};const on=act==="mt-pick-all";admMTPickFiltered().forEach(x=>{if(!isQFrozen(x))V.mtForm.picked[x.id]=on;});
+    V.mtForm.picked=V.mtForm.picked||{};const on=act==="mt-pick-all";admMTPickFiltered().forEach(x=>{V.mtForm.picked[x.id]=on;});
     saveMTWorkDraft(false);
     const ya=app.scrollTop;render();app.scrollTop=ya;return;
   }
@@ -6757,7 +6858,7 @@ app.addEventListener("click",e=>{
   if(act==="revq"){V.rev=V.rev||{};V.rev[t.dataset.qid]=!V.rev[t.dataset.qid];const yr=app.scrollTop;render();app.scrollTop=yr;return;}
   if(act==="mt-pick-done"){
     const pk=V.admPickKey;
-    if(pk){const cntP=(BY_TKEY[pk]||[]).filter(x=>!isQFrozen(x)&&V.mtForm.picked&&V.mtForm.picked[x.id]).length;V.mtForm.custom=V.mtForm.custom||{};V.mtForm.customAuto=V.mtForm.customAuto||{};if(cntP===0){if(V.mtForm.customAuto[pk]){delete V.mtForm.custom[pk];delete V.mtForm.customAuto[pk];}}else if(!V.mtForm.custom[pk]||V.mtForm.customAuto[pk]){V.mtForm.custom[pk]=String(cntP);V.mtForm.customAuto[pk]=true;}}
+    if(pk){const cntP=(BY_TKEY[pk]||[]).filter(x=>V.mtForm.picked&&V.mtForm.picked[x.id]).length;V.mtForm.custom=V.mtForm.custom||{};V.mtForm.customAuto=V.mtForm.customAuto||{};if(cntP===0){if(V.mtForm.customAuto[pk]){delete V.mtForm.custom[pk];delete V.mtForm.customAuto[pk];}}else if(!V.mtForm.custom[pk]||V.mtForm.customAuto[pk]){V.mtForm.custom[pk]=String(cntP);V.mtForm.customAuto[pk]=true;}}
     saveMTWorkDraft(false);return stepBack();
   }
   if(act==="mt-join"){
@@ -6914,7 +7015,6 @@ app.addEventListener("change",e=>{
   if(t.dataset.reqsel!==undefined){if(t.checked)V.reqSel[t.dataset.reqsel]=true;else delete V.reqSel[t.dataset.reqsel];const y=app.scrollTop;render();app.scrollTop=y;return;}
   if(t.dataset.lsel!==undefined){V.lockSel=V.lockSel||{};V.lockSel[t.dataset.lsel]=t.checked;return;}
   if(t.dataset.act==="mt-pick-tog"){
-    if(isQFrozen(BY[t.dataset.qid])){t.checked=false;return;}
     V.mtForm.picked=V.mtForm.picked||{};V.mtForm.picked[t.dataset.qid]=t.checked;
     const cardEl=t.closest(".card");if(cardEl){cardEl.style.borderColor=t.checked?"var(--accent)":"";cardEl.style.background=t.checked?"rgba(47,91,234,.10)":"";}
     refreshMTPickSum();saveMTWorkDraft(false);return;
@@ -6927,10 +7027,10 @@ app.addEventListener("change",e=>{
   if(t.id==="mt_status"){V.mtForm.status=t.value;saveMTWorkDraft(false);refreshMTLiveUI();return;}
   if(t.id==="mt_mode"){V.mtForm.mode=t.value;saveMTWorkDraft(false);return;}
   if(t.id==="mt_order"){V.mtForm.order=t.value;saveMTWorkDraft(false);return;}
-  if(t.id==="mt-pick-filter"){V.mtForm.filter=t.value;const y=app.scrollTop;render();app.scrollTop=y;return;}
-  if(t.id==="mt-pick-diff"){V.mtForm.pickDiff=t.value;const y=app.scrollTop;render();app.scrollTop=y;return;}
+  if(t.id==="mt-pick-filter"){V.mtForm.filter=t.value;saveMTWorkDraft(false);const y=app.scrollTop;render();app.scrollTop=y;return;}
+  if(t.id==="mt-pick-diff"){V.mtForm.pickDiff=t.value;saveMTWorkDraft(false);const y=app.scrollTop;render();app.scrollTop=y;return;}
   if(t.id==="mt-pick-student"){
-    V.mtForm.pickStudent=t.value;if(t.value)loadPickStudentAllAttempts(t.value);
+    V.mtForm.pickStudent=t.value;saveMTWorkDraft(false);if(t.value)loadPickStudentAllAttempts(t.value);
     const lst=document.getElementById("mt-pick-list");if(lst){lst.innerHTML=admMTPickListHtml();trDom(lst);}return;
   }
   if(t.id&&/^mt_/.test(t.id)){
@@ -6998,9 +7098,10 @@ app.addEventListener("change",e=>{
   if(t.dataset.wrongsubn!==undefined){c.wrongSubN=c.wrongSubN||{};const sv=t.value.trim();if(!sv||+sv<=0)delete c.wrongSubN[t.dataset.wrongsubn];else c.wrongSubN[t.dataset.wrongsubn]=sv;savePrefs(false);refreshWrongLiveUI();return;}
   if(t.dataset.wronggrpn!==undefined){c.wrongGrpN=c.wrongGrpN||{};const gv3=t.value.trim();if(!gv3||+gv3<=0)delete c.wrongGrpN[t.dataset.wronggrpn];else c.wrongGrpN[t.dataset.wronggrpn]=gv3;savePrefs(false);refreshWrongLiveUI();return;}
   if(t.dataset.top||t.dataset.grp||t.dataset.sub){
+    const mFnH=homeMatchFn();
     if(t.dataset.top)c.topics[t.dataset.top]=t.checked;
-    else if(t.dataset.grp){const gp=t.dataset.grp.split("||");Q.forEach(x=>{if(x.s===gp[0]&&(x._g||gname(x))===gp[1])c.topics[qTKey(x)]=t.checked;});}
-    else if(t.dataset.sub){Q.forEach(x=>{if(x.s===t.dataset.sub)c.topics[qTKey(x)]=t.checked;});}
+    else if(t.dataset.grp){const gp=t.dataset.grp.split("||");Q.forEach(x=>{if(x.s===gp[0]&&(x._g||gname(x))===gp[1]&&(!t.checked||mFnH(x)))c.topics[qTKey(x)]=t.checked;});}
+    else if(t.dataset.sub){Q.forEach(x=>{if(x.s===t.dataset.sub&&(!t.checked||mFnH(x)))c.topics[qTKey(x)]=t.checked;});}
     savePrefs(false);
     const sCb=app.querySelector("[data-sub]"),sNm=sCb&&sCb.dataset.sub,sObj=sNm&&V._homeT&&V._homeT[sNm];
     if(t.dataset.sub){app.querySelectorAll("[data-top]:not(:disabled),[data-grp]").forEach(cb=>{cb.checked=t.checked;});}
@@ -7012,9 +7113,10 @@ app.addEventListener("change",e=>{
   if(t.dataset.lkind){
     const k=t.dataset.lkind;V.lsel=V.lsel||{};V.lsel[k]=V.lsel[k]||{};const m=V.lsel[k];
     const poolAll=k==="fav"?Q.filter(x=>S.fav[x.id]):Q.filter(x=>matchWrongChip(x,c.wrongChip||"cur",S.st));
+    const mFnL=k==="fav"?favMatchFn():(k==="wrong"?wrongMatchFn():()=>true);
     if(t.dataset.ltop)m[t.dataset.ltop]=t.checked;
-    else if(t.dataset.lsub)poolAll.forEach(x=>{if(x.s===t.dataset.lsub)m[qTKey(x)]=t.checked;});
-    else if(t.dataset.lgrp){const gq=t.dataset.lgrp.split("||");poolAll.forEach(x=>{if(x.s===gq[0]&&(x._g||gname(x))===gq[1])m[qTKey(x)]=t.checked;});}
+    else if(t.dataset.lsub)poolAll.forEach(x=>{if(x.s===t.dataset.lsub&&(!t.checked||mFnL(x)))m[qTKey(x)]=t.checked;});
+    else if(t.dataset.lgrp){const gq=t.dataset.lgrp.split("||");poolAll.forEach(x=>{if(x.s===gq[0]&&(x._g||gname(x))===gq[1]&&(!t.checked||mFnL(x)))m[qTKey(x)]=t.checked;});}
     if(k==="fav"||k==="wrong"){
       const tMap=k==="fav"?V._favT:V._wrongT;
       const sCb=app.querySelector('[data-lsub]'),sNm=sCb&&sCb.dataset.lsub,sObj=sNm&&tMap&&tMap[sNm];
@@ -7078,18 +7180,6 @@ app.addEventListener("input",e=>{
     if(V.imp)V.imp.items.forEach(x=>{if(x.status==="new"&&!x.json.id&&resolvedItemSubj(x)===sub){const el=document.querySelector('[data-impid="'+x.i+'"]');if(el)el.textContent=cleanP?(cleanP+"…"):"অক্ষর দিন";}});
   }
   else if(t.id==="a_i")showSugg("i",t.value);else if(t.id==="a_u")showSugg("au",t.value);else if(t.id==="a_y")showSugg("ay",t.value);else if(t.id==="a_g")showSugg("ag",t.value);
-  else if(t.id==="mt_pick_inst_inp"){
-    if(!t.value.trim()&&V.mtForm.pickInst){V.mtForm.pickInst="";V.mtForm.pickUnit="";V.mtForm.pickSess="";render();return;}
-    showSugg("mtinst",t.value);
-  }
-  else if(t.id==="mt_pick_unit_inp"){
-    if(!t.value.trim()&&V.mtForm.pickUnit){V.mtForm.pickUnit="";V.mtForm.pickSess="";render();return;}
-    showSugg("mtunit",t.value);
-  }
-  else if(t.id==="mt_pick_sess_inp"){
-    if(!t.value.trim()&&V.mtForm.pickSess){V.mtForm.pickSess="";render();return;}
-    showSugg("mtsess",t.value);
-  }
   else if(t.id==="tl_s"){showSugg("tls",t.value);const tg=document.getElementById("tl_g"),tw=document.getElementById("tl_new_grp_wrap");if(tg)tg.innerHTML=groupSelectOpts(t.value,"",true);if(tw)tw.style.display="none";}
   else if(t.id==="tl_ren_s"){showSugg("rens",t.value);const rg=document.getElementById("tl_ren_g"),rw=document.getElementById("tl_ren_new_grp_wrap");if(rg)rg.innerHTML=groupSelectOpts(t.value,"",true);if(rw)rw.style.display="none";updateRenamePreview();}
   else if(t.id==="tl_ren_g_custom"||t.id==="tl_ren_t")updateRenamePreview();
